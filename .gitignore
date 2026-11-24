@@ -3,3 +3,4 @@ dist/
 *.log
 .claude/settings.local.json
 screenshots/
+.ipynb_checkpoints/

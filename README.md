@@ -123,6 +123,18 @@ code is `src/sim/pairs.ts`; `chanceOf` returns the drawn number / 100 and ignore
 - Averaged over participants, the raw share between different sizes ŵ = (x_co + x_ch + x_oh) / `total` is ½. Over 2000
   seeds at the defaults it was 0.50 (range 0.14–0.90).
 - `cross` is still drawn and recorded with `pairs=draw`, but it does not affect the chances.
+- `analysis/pair_chances.ipynb` re-implements this draw independently (Python) and simulates many participants to show
+  the distributions of skew (size activity, Gini, gradient) and mixing (ŵ, assortativity r), with `TOTAL` and `L` as
+  parameters at the top and an interactive panel to vary them. Run it with Jupyter (numpy, pandas, matplotlib, scipy;
+  ipywidgets for the sliders).
+- `analysis/ordered_vs_unordered.ipynb` (plain Python, written to be read) explains this draw step by step and compares it
+  with drawing an unordered set of six numbers uniformly (partitions) and shuffling it onto the pairs: the probabilities
+  of sequences and sets under each, and the resulting skew and mixing.
+- `analysis/flat_skew_mixing.ipynb` (plain Python) shows how to make ŵ and the Gini flat and independent over a chosen
+  range: pick a grid cell at random per participant, then redraw the usual way until a draw lands in it. Not used by
+  the experiment.
+- `analysis/ordered_skew_mixing.ipynb` (plain Python) shows the ordered draw on its own, with no filtering: the distribution
+  of the sequences, and the two-dimensional distribution of skew G and mixing ŵ that results.
 
 ## Tuning the interactions
 
