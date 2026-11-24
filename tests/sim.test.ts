@@ -92,6 +92,16 @@ describe('replay', () => {
       expect.objectContaining({ kind: 'makeup', n: 4, member: { tier: 1, type: 0 }, whole: { tier: 2, type: 0 } }),
       expect.objectContaining({ kind: 'other' }),
     ]));
+    // tutorial: one replayable log per practice step (7 with composition=yes), each done for real in the run-through
+    expect(log.tutorial.map((t: { header: { config: { tutorial: string } } }) => t.header.config.tutorial)).toEqual(['select', 'drag', 'arrows', 'react', 'add', 'combine', 'detach']);
+    for (const t of log.tutorial) {
+      const r = replay(t);
+      expect(r.mismatches).toEqual([]);
+      expect(r.ok).toBe(true);
+      expect(t.events.find((e: { type: string }) => e.type === 'tutorial_end').payload).toMatchObject({ step: t.header.config.tutorial, done: true });
+      // the practice world has no real mechanisms
+      expect(t.header.config).toMatchObject({ lock: false, catalysis: false, move: false, herds: 0, lone: 0, free: 0 });
+    }
     // generalisation: one replayable log per task, each with its drops and an end record
     expect(log.generalisation.map((g: { header: { config: { task: string } } }) => g.header.config.task)).toEqual(['lock', 'catalysis']);
     for (const g of log.generalisation) {

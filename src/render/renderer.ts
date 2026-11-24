@@ -20,6 +20,8 @@ export interface ViewState {
   time: number;
   /** entity to ring in red (C found nothing to combine with), or -1 */
   flash: number;
+  /** tutorial only: pairs of things to link with a white line (render-only; not a sim mechanism) */
+  links?: [number, number][];
 }
 
 export class Renderer {
@@ -154,6 +156,12 @@ export class Renderer {
     }
 
     this.drawEncounters(s, layout, sk, px, hidden);
+    for (const [a, b] of v.links ?? []) {
+      const na = layout[a];
+      const nb = layout[b];
+      if (!na || !nb) continue;
+      this.gOver.moveTo(na.x, na.y).lineTo(nb.x, nb.y).stroke({ width: Math.max(3 * px, Math.min(na.r, nb.r) * 0.3), color: sk.ui, alpha: 0.9 });
+    }
     this.drawLabels(s, layout, v, px);
   }
 

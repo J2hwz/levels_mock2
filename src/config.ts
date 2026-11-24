@@ -65,6 +65,8 @@ export interface Config {
   seedFromUrl: boolean;
   /** set only for a generalisation task session (empty world): which task it is */
   task?: 'lock' | 'catalysis';
+  /** set only for a tutorial step session (empty practice world): which step it is (see src/experiment/tutorial.ts) */
+  tutorial?: string;
 }
 
 // =====================================================================================================

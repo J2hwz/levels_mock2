@@ -5,6 +5,7 @@ import type { Config } from '../config';
 import { Session } from '../log/session';
 import { GEN, type TaskKey } from './generalisation';
 import { SandboxPlugin } from './SandboxPlugin';
+import { TUT, type TutorialKey, tutorialSteps } from './tutorial';
 import { download, fileName, saveBackup } from './storage';
 
 export function buildSession(cfg: Config): Session {
@@ -21,11 +22,15 @@ export function buildSession(cfg: Config): Session {
   });
 }
 
+/** rough time the practice steps take, for the estimate on the welcome page */
+const TUTORIAL_MINUTES = 3;
+
 export function run(cfg: Config): JsPsych {
   const jsPsych = initJsPsych();
   let session: Session | null = null;
-  // one session (empty world + log) per generalisation task, in GEN.order
+  // one session (empty world + log) per generalisation task, in GEN.order, and per tutorial step
   const tasks: Session[] = [];
+  const tutorial: Session[] = [];
   const minutes = Math.round(cfg.exploreMs / 6000) / 10;
   // composition=no: leave out the lines about abilities that don't exist there (looking inside, parts, combining, bars)
   const comp = cfg.composition;
@@ -35,33 +40,38 @@ export function run(cfg: Config): JsPsych {
     stimulus: `<div class="prose"><h1>Welcome</h1>
       <p>In this study you will explore a small world full of made-up living things.
       Nothing in it comes from Earth, so there is nothing you are expected to already know.</p>
-      <p>This is a test version. It takes about ${Math.ceil(minutes) + 5 + Math.ceil((GEN.order.length * GEN.durationMs) / 60000)} minutes.</p></div>`,
+      <p>This is a test version. It takes about ${Math.ceil(minutes) + 5 + TUTORIAL_MINUTES + Math.ceil((GEN.order.length * GEN.durationMs) / 60000)} minutes.</p></div>`,
     choices: ['Begin'],
   };
+
+  // tutorial: an intro page, then one practice step per control, each in its own small practice world and log
+  const tutorialIntro = {
+    type: HtmlButtonResponse,
+    stimulus: `<div class="prose"><h2>Practice</h2><p>${TUT.intro}</p></div>`,
+    choices: ['Start the practice'],
+  };
+  const steps = tutorialSteps(cfg);
+  const tutorialTrials = steps.map((step: TutorialKey, index: number) => {
+    let stepSession: Session | null = null;
+    return {
+      type: SandboxPlugin,
+      config: cfg,
+      tutorial: { step, index, count: steps.length },
+      getSession: () => stepSession,
+      on_start: () => {
+        // empty and still, with no mechanisms: nothing reveals how the real world works
+        stepSession = buildSession({ ...cfg, herds: 0, lone: 0, free: 0, move: false, lock: false, catalysis: false, tutorial: step });
+      },
+      on_finish: () => {
+        if (stepSession) tutorial.push(stepSession);
+      },
+    };
+  });
 
   const instructions = {
     type: Instructions,
     show_clickable_nav: true,
     pages: [
-      `<div class="prose"><h2>Looking around</h2>
-        <ul>
-          <li><b>Hover</b> over something to highlight it${cfg.reveal && comp ? ' and see what is inside it' : ''}. <b>Click</b> to select it.</li>
-          ${comp ? '<li><b>Click again</b> on the same spot to select something bigger that it is part of.</li>' : ''}
-          <li><b>Esc</b> clears the selection.</li>
-          <li>You see the world through a <b>window</b> in the middle of the screen; the rest is blurred.
-            Use the <b>arrow keys</b> (← ↑ → ↓) to move around. You can only touch things inside the window.</li>
-        </ul></div>`,
-      `<div class="prose"><h2>Doing things</h2>
-        <ul>
-          <li><b>Drag</b> a selected thing to move it.</li>
-          <li><b>Drag a picture</b> from the strip at the bottom onto the world to add that thing. <b>Delete</b> removes the selected thing.</li>
-          ${comp
-            ? `<li><b>Shift + drag</b> a selected thing to pull it out of whatever it is in (anything stuck to it comes too), or off whatever it is stuck to.</li>
-          <li>Dropping things next to each other just lets them meet. To <b>combine</b> things, press <b>C</b> while you are still dragging:
-            what you are dragging joins, or combines with, whatever it is touching.</li>`
-            : `<li><b>Shift + drag</b> a selected thing to pull it off whatever it is stuck to.</li>
-          <li>Dropping things next to each other just lets them meet.</li>`}
-        </ul></div>`,
       `<div class="prose"><h2>Your notepad</h2>
         <ul>
           <li>Use the <b>notepad</b> (bottom right) to write down anything you notice. You can show or hide it at any time.</li>
@@ -75,6 +85,7 @@ export function run(cfg: Config): JsPsych {
           ? `<p>Some things carry a small bar. If a bar runs out, that thing falls apart. You can help if you like,
         but exploring is what matters most.</p>`
           : ''}
+        <p>The <b>Controls</b> box (top right of the world) lists everything you practised, in case you forget.</p>
         <p>Afterwards you will be asked to describe what you found out.</p></div>`,
     ],
     on_finish: () => {
@@ -106,7 +117,7 @@ export function run(cfg: Config): JsPsych {
       },
       on_finish: () => {
         if (taskSession) tasks.push(taskSession);
-        if (session) saveBackup(session, tasks);
+        if (session) saveBackup(session, tasks, tutorial);
       },
     };
   });
@@ -123,12 +134,12 @@ export function run(cfg: Config): JsPsych {
       document.getElementById('download-data')?.addEventListener('click', () => {
         if (!session) return;
         session.log('download', { file: fileName(session) });
-        saveBackup(session, tasks);
-        download(session, tasks);
+        saveBackup(session, tasks, tutorial);
+        download(session, tasks, tutorial);
       });
     },
   };
 
-  void jsPsych.run([welcome, instructions, sandbox, genIntro, ...taskTrials, end]);
+  void jsPsych.run([welcome, tutorialIntro, ...tutorialTrials, instructions, sandbox, genIntro, ...taskTrials, end]);
   return jsPsych;
 }

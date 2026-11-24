@@ -2,7 +2,7 @@ import { type JsPsych, type JsPsychPlugin, ParameterType, type TrialType } from 
 import type { Config } from '../config';
 import type { Session } from '../log/session';
 import type { TaskKey } from './generalisation';
-import { runSandbox } from './sandboxApp';
+import { type TutorialRun, runSandbox } from './sandboxApp';
 
 const info = <const>{
   name: 'levels-sandbox',
@@ -14,6 +14,8 @@ const info = <const>{
     getSession: { type: ParameterType.FUNCTION, default: undefined },
     /** set for a generalisation task ('lock' | 'catalysis'): an empty world with a palette, see generalisation.ts */
     task: { type: ParameterType.STRING, default: null },
+    /** set for a tutorial step ({step, index, count}): a small practice world, see tutorial.ts */
+    tutorial: { type: ParameterType.OBJECT, default: null },
   },
   data: {
     final_hash: { type: ParameterType.STRING },
@@ -25,7 +27,7 @@ const info = <const>{
 
 type Info = typeof info;
 
-/** jsPsych plugin that mounts the Pixi sandbox: Explore + Report, or one generalisation task. */
+/** jsPsych plugin that mounts the Pixi sandbox: Explore + Report, one generalisation task, or one tutorial step. */
 export class SandboxPlugin implements JsPsychPlugin<Info> {
   static info = info;
 
@@ -33,7 +35,8 @@ export class SandboxPlugin implements JsPsychPlugin<Info> {
 
   async trial(display_element: HTMLElement, trial: TrialType<Info>): Promise<void> {
     const task = (trial.task ?? undefined) as TaskKey | undefined;
-    const result = await runSandbox(display_element, (trial.getSession as () => Session)(), trial.config as Config, task);
+    const tutorial = (trial.tutorial ?? undefined) as TutorialRun | undefined;
+    const result = await runSandbox(display_element, (trial.getSession as () => Session)(), trial.config as Config, task, tutorial);
     display_element.innerHTML = '';
     this.jsPsych.finishTrial({ ...result });
   }

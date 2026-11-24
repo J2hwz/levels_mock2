@@ -13,8 +13,12 @@ const server = await createServer({ server: { middlewareMode: true }, appType: '
 try {
   const { replay } = await server.ssrLoadModule('/src/replay.ts');
   const file_ = JSON.parse(readFileSync(file, 'utf8'));
-  // the main session, then each generalisation task (each its own world and log)
-  const logs = [['main session', file_], ...(file_.generalisation ?? []).map((g) => [`task ${g.header.config.task}`, g])];
+  // the main session, then each tutorial step and each generalisation task (each its own world and log)
+  const logs = [
+    ['main session', file_],
+    ...(file_.tutorial ?? []).map((t) => [`tutorial ${t.header.config.tutorial}`, t]),
+    ...(file_.generalisation ?? []).map((g) => [`task ${g.header.config.task}`, g]),
+  ];
   let allOk = true;
   for (const [name, log] of logs) {
     const res = replay(log);

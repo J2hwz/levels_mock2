@@ -315,6 +315,33 @@ These are not URL parameters; the values in use are recorded in each log (`view_
 and a per-second summary (`view_stats`: what is in the window by size and colour, and how many events happened in it vs
 elsewhere). The window is not world state, so it doesn't affect replay: old and new data files replay the same.
 
+## Tutorial
+
+Before exploring, participants practise each control in a small practice world of their own (`src/experiment/tutorial.ts`,
+settings in `TUT`, marked `TUNE:`). Each step is its own short sandbox trial: an empty, still world (`herds/lone/free 0`,
+`move` off) with **lock & key and catalysis off**, a few practice things placed by ordinary logged `spawn` actions, the
+step's text in a panel on the right, and **Next** once the step's action is done. A "Skip this step" link appears after
+45 s (`TUT.skipAfterMs`), so nobody gets stuck.
+
+| # | step | practice world | done when |
+|---|---|---|---|
+| 1 | Looking and selecting | one bigger thing made of small ones | a small thing, then the bigger one it is part of, was selected (without parts: something was selected, then the selection cleared) |
+| 2 | Moving things | one small thing | a drag moved it at least `TUT.minDragUnits` (40) |
+| 3 | Looking around | one thing just past the window's right edge, faint in the blur | the arrow keys brought it into the window |
+| 4 | Things can react | two things apart (bigger ones where they exist) | dragged next to each other, a **white line** showed for `TUT.linkMs` (0.5 s) |
+| 5 | Adding and removing | empty, with a strip of one grey practice picture | it was dragged in and a thing deleted |
+| 6 | Combining | two loose small things | C while dragging made a new whole |
+| 7 | Pulling apart | one bigger thing | a small thing was Shift-dragged out |
+
+- Steps 6–7 run only where wholes and parts can be used (hier=1, composition=yes); otherwise there are 5 steps.
+- **Nothing about the real world is revealed.** Every practice thing is white / grey, and small ones are hexagons
+  (`TUTORIAL_SKIN` in `src/render/skins.ts`), and the texts never name levels or mechanisms; the
+  intro page says the practice things look different from the real ones.
+- **The white line in step 4 is drawn by the app, not by the simulation** (no mechanism fires, nothing sticks or spins).
+  It shows while the two things' edges are within `DYNAMICS.rangeMargin` of the smaller one, the same "near" as a real
+  encounter.
+- The Controls box (Explore) still lists every control, and the "Your first task" page points to it.
+
 ## Phases (inside `SandboxPlugin`)
 
 1. **Explore**: timed (6 min, or 60 s with `short=1`). The instructions never mention levels.
@@ -354,8 +381,9 @@ elsewhere). The window is not world state, so it doesn't affect replay: old and 
    Text, order, duration, drop limit and the target `{rule}` of each task are in `GEN` in
    `src/experiment/generalisation.ts` (`TUNE:`).
 
-jsPsych timeline: welcome → 4 instruction pages (looking around, doing things, your notepad, your first task) → sandbox (Explore + Report) → generalisation intro → task lock →
-task catalysis → end screen with a download button.
+jsPsych timeline: welcome → practice intro → practice steps (see "Tutorial") → 2 instruction pages (your notepad, your
+first task) → sandbox (Explore + Report) → generalisation intro → task lock → task catalysis → end screen with a download
+button.
 
 ## Architecture
 
@@ -370,7 +398,7 @@ src/
   render/          Pixi renderer, camera + viewing window (view.ts, viewMask.ts), skins, pure layout/hit-testing, pointer→Action input
   log/             logger (event stream) + Session (world + log; used by the app and by tests)
   ui/              report (questions), picture tokens (tokens.ts), notepad, inspect panel, controls legend, phase banner
-  experiment/      jsPsych timeline, SandboxPlugin, sandbox app loop (main + task mode), generalisation.ts (GEN), download/backup
+  experiment/      jsPsych timeline, SandboxPlugin, sandbox app loop (main, task and tutorial mode), tutorial.ts (TUT), generalisation.ts (GEN), download/backup
   replay.ts        replay a log through sim/ and check every logged hash
 scripts/           screenshots.mjs (Playwright), replay.mjs (CLI)
 tests/             vitest; fixtures/browser-session.json is a real Chromium run-through log
@@ -399,8 +427,13 @@ all cell pairs, no hormone or density. Health belongs to 6 fixed circular region
 Download: `levels-sandbox-<seed>-<ISO timestamp>.json`. A copy is kept in `localStorage` (key in
 `levels-sandbox-last`), refreshed every 10 s, at each phase change, after each task and at the end.
 
-The file is the main session's log (`header`, `events`) plus `generalisation`: one ordinary log per task, each with its own
-`header` (its `config` adds `task` and `herds: 0, lone: 0, free: 0`) and `events`, so each task world replays on its own.
+The file is the main session's log (`header`, `events`) plus `tutorial`: one ordinary log per practice step (its `config`
+adds `tutorial: <step>` and `herds: 0, lone: 0, free: 0, move: false, lock: false, catalysis: false`), plus
+`generalisation`: one ordinary log per task (its `config` adds `task` and `herds: 0, lone: 0, free: 0`). Each has its own
+`header` and `events`, so every practice world and task world replays on its own (`npm run replay` checks them all).
+Practice logs have the usual event types (spawns of the set-up, then the participant's actions), plus
+`tutorial_done {step, tick}` (the step's action was done; Next unlocked), `tutorial_skip {step, tick}`,
+`tutorial_end {step, done, reason: "continue"|"skip"}` and `final_state {tutorial, done}`.
 Task logs have the same event types, plus `task_success {task, tick, tiers}`, `task_end {task, success, success_tick, tiers, reason:
 "continue"|"time", spawns}` (`tiers`: the two sizes of the pair that did it, or `null`), and `final_state {task, success, spawns}`.
 

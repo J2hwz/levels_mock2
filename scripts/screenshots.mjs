@@ -16,15 +16,120 @@ const base = server.resolvedUrls.local[0].replace(/\/$/, '');
 const browser = await chromium.launch();
 const errors = [];
 
-async function openSandbox(query) {
+/**
+ * Open the app and get to Explore. The practice (tutorial) steps are skipped with the debug skip button, unless
+ * `practise` is given: then it does every step for real (see practiseTutorial).
+ */
+async function openSandbox(query, practise = false) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   page.on('console', (m) => m.type() === 'error' && errors.push(`${query}: ${m.text()}`));
   page.on('pageerror', (e) => errors.push(`${query}: ${e.message}`));
   await page.goto(`${base}/${query}`);
   await page.getByRole('button', { name: 'Begin' }).click();
-  for (let i = 0; i < 4; i++) await page.locator('#jspsych-instructions-next').click();
+  if (practise) await page.screenshot({ path: `${OUT}/tutorial_0_intro.png` });
+  await page.getByRole('button', { name: 'Start the practice' }).click();
+  if (practise) {
+    await practiseTutorial(page);
+  } else {
+    // skip every practice step until the instruction pages appear
+    await page.waitForSelector('.phase-title');
+    console.log(`${query}: ${await page.locator('.phase-title').innerText()} (${await page.locator('.phase-text').innerText()})`);
+    while (!(await page.locator('#jspsych-instructions-next').isVisible())) {
+      await page.locator('#phase-skip').click();
+      await page.waitForTimeout(150);
+    }
+  }
+  for (let i = 0; i < 2; i++) await page.locator('#jspsych-instructions-next').click(); // "Your notepad", "Your first task"
   await page.waitForSelector('canvas.world-canvas');
   return page;
+}
+
+/** Do every practice step for real (hier=1, composition=yes: 7 steps) and check each one unlocks Next. */
+async function practiseTutorial(page) {
+  const things = () => page.evaluate(() => window.__sandbox.state.entities.filter((e) => e.alive).map((e) => ({ id: e.id, tier: e.tier, parent: e.parent })));
+  const at = (id) => page.evaluate((id) => { const s = window.__sandbox; const n = s.layout()[id]; return s.worldToScreen(n.x, n.y); }, id);
+  const ready = async () => { await page.waitForSelector('canvas.world-canvas'); await page.waitForTimeout(500); };
+  const drag = async (x, y, tx, ty, opts = {}) => {
+    await page.mouse.move(x, y);
+    if (opts.shift) await page.keyboard.down('Shift');
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) await page.mouse.move(x + ((tx - x) * i) / 12, y + ((ty - y) * i) / 12);
+    if (opts.c) await page.keyboard.press('c');
+    if (opts.hold) return;
+    await page.mouse.up();
+    if (opts.shift) await page.keyboard.up('Shift');
+  };
+  const results = [];
+  const next = async (name) => {
+    await page.waitForTimeout(250);
+    const unlocked = await page.locator('#phase-continue').isVisible();
+    results.push(`${name}:${unlocked ? 'done' : 'NOT DONE'}`);
+    await page.screenshot({ path: `${OUT}/tutorial_${name}.png` });
+    await page.locator(unlocked ? '#phase-continue' : '#phase-skip').click();
+    await page.waitForTimeout(400);
+  };
+  let x, y;
+  // 1 select: a small thing inside, then click again for the bigger one
+  await ready();
+  let part = (await things()).find((e) => e.parent >= 0);
+  [x, y] = await at(part.id);
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(150);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(100);
+  await page.mouse.click(x, y);
+  await next('1_select');
+  // 2 drag
+  await ready();
+  [x, y] = await at((await things())[0].id);
+  await page.mouse.click(x, y);
+  await drag(x, y, x + 120, y + 60);
+  await next('2_drag');
+  // 3 arrow keys: the hidden thing is in the blur to the right
+  await ready();
+  await page.screenshot({ path: `${OUT}/tutorial_3_arrows_before.png` });
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(1300);
+  await page.keyboard.up('ArrowRight');
+  await next('3_arrows');
+  // 4 react: drag one bigger thing right next to the other and hold it there (the white line)
+  await ready();
+  const [a, b] = (await things()).filter((e) => e.parent < 0);
+  [x, y] = await at(a.id);
+  const [bx, by] = await at(b.id);
+  const touch = await page.evaluate(([a, b]) => { const s = window.__sandbox; const L = s.layout(); return (L[a].r + L[b].r) * s.camera.zoom + 4; }, [a.id, b.id]);
+  await page.mouse.click(x, y);
+  await drag(x, y, bx - touch, by, { hold: true });
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}/tutorial_4_react_line.png` });
+  await page.mouse.up();
+  await next('4_react');
+  // 5 add from the strip, then select it and press Delete
+  await ready();
+  await page.locator('#add-strip .pick').first().dragTo(page.locator('canvas.world-canvas'), { targetPosition: { x: 520, y: 420 } });
+  await page.waitForTimeout(200);
+  [x, y] = await at((await things())[0].id);
+  await page.mouse.click(x, y);
+  await page.keyboard.press('Delete');
+  await next('5_add');
+  // 6 combine: drag one small thing onto the other and press C while dragging
+  await ready();
+  const [c1, c2] = await things();
+  [x, y] = await at(c1.id);
+  const [x2, y2] = await at(c2.id);
+  await page.mouse.click(x, y);
+  await drag(x, y, x2 - 8, y2, { c: true });
+  await next('6_combine');
+  // 7 pull apart: select a small thing inside, Shift + drag it out
+  await ready();
+  part = (await things()).find((e) => e.parent >= 0);
+  [x, y] = await at(part.id);
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(150);
+  await page.mouse.click(x, y);
+  await drag(x, y, x - 100, y - 80, { shift: true });
+  await next('7_detach');
+  console.log('tutorial steps:', results.join(' '));
 }
 
 /** screen position of an entity's display centre */
@@ -315,7 +420,7 @@ for (const hier of [1, 0]) {
 
 // ---- 2. full run-through (hier=1, proxy) through every phase, then download the log
 {
-  const page = await openSandbox('?hier=1&seed=7&debug=1&short=1&cross=0&move=0');
+  const page = await openSandbox('?hier=1&seed=7&debug=1&short=1&cross=0&move=0', true);
   await page.waitForTimeout(1000);
   // centre the window on a herd
   const ids = await page.evaluate(() => {
@@ -586,6 +691,10 @@ for (const hier of [1, 0]) {
     console.log('window log: view', count('view'), '| view_setup', count('view_setup'), '| view_key', count('view_key'), '| view_stats', count('view_stats'),
       '| camera (should be 0)', count('camera'), '| sim events tagged inView', tagged.length, `(${tagged.filter((e) => e.payload.inView).length} in view)`);
     console.log('first view_setup:', JSON.stringify(log.events.find((e) => e.type === 'view_setup')?.payload), '| a view_stats:', JSON.stringify(log.events.find((e) => e.type === 'view_stats')?.payload));
+    for (const t of log.tutorial ?? []) {
+      const end = t.events.find((e) => e.type === 'tutorial_end');
+      console.log(`tutorial ${t.header.config.tutorial}:`, JSON.stringify(end?.payload));
+    }
     for (const g of log.generalisation ?? []) {
       const end = g.events.find((e) => e.type === 'task_end');
       console.log(`generalisation ${g.header.config.task}:`, JSON.stringify(end?.payload), 'spawns logged:', g.events.filter((e) => e.type === 'action' && e.payload.kind === 'spawn').length);

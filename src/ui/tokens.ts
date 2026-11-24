@@ -69,7 +69,9 @@ export function tokenSvg(t: Token, look: TokenLook): string {
           ? `<rect x="6" y="6" width="8" height="8" fill="${c}"/>`
           : shape === 'star'
             ? `<polygon points="10,3.8 11.6,8.3 16.3,8.3 12.5,11.2 13.9,15.8 10,13 6.1,15.8 7.5,11.2 3.7,8.3 8.4,8.3" fill="${c}"/>`
-            : `<circle cx="10" cy="10" r="3.6" fill="${c}"/>`;
+            : shape === 'hexagon'
+              ? `<polygon points="10,6 13.5,8 13.5,12 10,14 6.5,12 6.5,8" fill="${c}"/>`
+              : `<circle cx="10" cy="10" r="3.6" fill="${c}"/>`;
     body = `<circle cx="10" cy="10" r="8.3" fill="${c}" fill-opacity="0.25" stroke="${c}" stroke-width="1.6"/>${inner}`;
   } else if (t.tier === 1) {
     body = `<path d="M10 1.8 C14.8 1.6 18.4 5 18.1 10.2 C17.8 15.2 14.4 18.3 9.6 18.2 C4.9 18 1.7 14.6 1.9 9.8 C2.1 5 5.4 2 10 1.8 Z" fill="${c}" stroke="${c}" stroke-width="1"/>`;

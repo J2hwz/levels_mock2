@@ -1,18 +1,19 @@
 // Mounts the sandbox (Pixi stage + HTML panels), runs the fixed-tick loop and the phases, and resolves when the
-// participant finishes. Two modes:
-//   main:  Explore (timed; drag pictures in to add things, Delete removes the selected one) -> Report (3 steps)
-//   task:  one generalisation task in an empty world: drop things in from a palette, 1 minute (see generalisation.ts)
+// participant finishes. Three modes:
+//   main:      Explore (timed; drag pictures in to add things, Delete removes the selected one) -> Report (3 steps)
+//   task:      one generalisation task in an empty world: drop things in from a palette, 1 minute (see generalisation.ts)
+//   tutorial:  one practice step in a small practice world; Next unlocks once its action is done (see tutorial.ts)
 
 import type { Config } from '../config';
 import { HASH_EVERY_TICKS, type Session } from '../log/session';
 import { InputController } from '../render/input';
 import { type Layout, computeLayout } from '../render/layout';
 import { Renderer } from '../render/renderer';
-import { SKINS, hex } from '../render/skins';
+import { SKINS, TUTORIAL_SKIN, hex } from '../render/skins';
 import { VIEW, eventInView, inRect, viewCounts } from '../render/view';
 import { ViewMask } from '../render/viewMask';
 import { hashWorld } from '../sim/hash';
-import { type Action, P, type Tier, chanceOf } from '../sim/world';
+import { type Action, DYNAMICS, P, type Tier, chanceOf } from '../sim/world';
 import { ControlsLegend, InspectPanel, type InspectInfo, PhaseBanner } from '../ui/controls';
 import { h } from '../ui/dom';
 import { Notepad } from '../ui/notepad';
@@ -20,6 +21,14 @@ import { REPORT, ReportPanel } from '../ui/report';
 import { PALETTE_SALT, type Token, parseKey, shuffledTokens, tokenKey, tokenName, tokenSvg } from '../ui/tokens';
 import { GEN, type TaskKey, isTaskSuccess } from './generalisation';
 import { saveBackup as saveMainBackup } from './storage';
+import { TUT, type TutorialKey, emptyProgress, setupActions, stepDone, stepText } from './tutorial';
+
+/** A tutorial step to run, and where it sits in the tutorial (for "Practice 2 of 7"). */
+export interface TutorialRun {
+  step: TutorialKey;
+  index: number;
+  count: number;
+}
 
 const TICK_MS = 1000 / P.ticksPerSecond;
 
@@ -47,11 +56,16 @@ export interface SandboxResult {
   backup_saved: boolean;
 }
 
-export async function runSandbox(root: HTMLElement, session: Session, cfg: Config, task?: TaskKey): Promise<SandboxResult> {
-  const skin = SKINS[cfg.skin];
+export async function runSandbox(root: HTMLElement, session: Session, cfg: Config, task?: TaskKey, tutorial?: TutorialRun): Promise<SandboxResult> {
+  // Explore + Report (the main session), as opposed to a generalisation task or a tutorial step
+  const mainMode = !task && !tutorial;
+  // wholes and their parts exist and can be used (decides which tutorial texts and set-ups apply)
+  const parts = cfg.hier && cfg.composition;
+  // the tutorial uses its own colours and shape, never the real ones
+  const skin = tutorial ? TUTORIAL_SKIN : SKINS[cfg.skin];
   const state = session.state;
-  // task sessions are backed up together with the main one by the timeline, not on their own
-  const saveBackup = (s: Session) => (task ? false : saveMainBackup(s));
+  // task and tutorial sessions are backed up together with the main one by the timeline, not on their own
+  const saveBackup = (s: Session) => (mainMode ? saveMainBackup(s) : false);
 
   // ---- DOM skeleton
   const stage = h('div', { class: 'stage' });
@@ -68,7 +82,8 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     (text, reason) => session.log('notepad', { text, reason }),
   );
   // the inspect panel (colour, size, speed, parts of the selected thing) is for debugging only
-  stage.append(...(cfg.debug ? [inspect.el] : []), legend.el, ...(task ? [] : [notepad.el]));
+  // the tutorial teaches the controls itself, so it has no Controls box; only the main session has the notepad
+  stage.append(...(cfg.debug ? [inspect.el] : []), ...(tutorial ? [] : [legend.el]), ...(mainMode ? [notepad.el] : []));
   if (cfg.debug) stage.append(hud);
   root.append(shell);
 
@@ -101,12 +116,45 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
   let hovered = -1;
   let layout: Layout = computeLayout(state);
 
+  // tutorial: what the participant has done in this step (fed from actions, selections and sim events)
+  const progress = emptyProgress();
+  let partOf = -1; // the whole whose part was selected last
+  let dragFrom: [number, number] | null = null;
   const act = (a: Action) => {
-    session.act(a);
+    if (tutorial) {
+      if (a.kind === 'dragStart' && state.entities[a.id]) dragFrom = [state.entities[a.id].x, state.entities[a.id].y];
+      if (a.kind === 'detach' && state.entities[a.id]?.parent >= 0) progress.detachedPart = true;
+    }
+    const evs = session.act(a);
+    if (tutorial) {
+      if (a.kind === 'dragEnd' && dragFrom && state.entities[a.id]) {
+        const e = state.entities[a.id];
+        progress.dragged = Math.max(progress.dragged, Math.hypot(e.x - dragFrom[0], e.y - dragFrom[1]));
+        dragFrom = null;
+      }
+      if (a.kind === 'spawn') progress.spawns++;
+      if (a.kind === 'remove') progress.removes++;
+      if (evs.some((e) => e.kind === 'founded')) progress.founded = true;
+      checkTutorial();
+    }
   };
   const select = (id: number | null) => {
     selected = id ?? -1;
     act({ kind: 'select', id });
+    if (!tutorial) return;
+    const e = id === null ? null : state.entities[id];
+    if (e) {
+      progress.selectedAny = true;
+      if (e.parent >= 0) {
+        progress.selectedPart = true;
+        partOf = e.parent;
+      } else if (progress.selectedPart && e.id === partOf) {
+        progress.selectedWhole = true;
+      }
+    } else if (progress.selectedAny) {
+      progress.cleared = true;
+    }
+    checkTutorial();
   };
 
   // a brief red ring when C finds nothing it can combine
@@ -142,7 +190,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
   // ---- report (phase 2): its worked example is a format-only placeholder, the same in every condition
   // each palette shows the elements in its own random order, drawn from the seed and logged
   const reportOrder = shuffledTokens(cfg.seed, PALETTE_SALT.report, 3);
-  if (!task) session.log('palette_order', { where: 'report', order: reportOrder.map(tokenKey) });
+  if (mainMode) session.log('palette_order', { where: 'report', order: reportOrder.map(tokenKey) });
   const report = new ReportPanel(
     {
       colours: [skin.cell.map(hex), skin.species.map(hex), skin.herd.map(hex)],
@@ -158,7 +206,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
   // ---- palettes of pictures that participants drag onto the world to add that element (the sim's spawn action)
   const look = { colours: [skin.cell.map(hex), skin.species.map(hex), skin.herd.map(hex)], shapes: skin.wobble > 0 ? skin.nucleus : skin.glyph };
   const tokenPick = (t: Token) => {
-    const el = h('span', { class: 'token pick', draggable: 'true', title: tokenName(t), 'data-token': tokenKey(t) });
+    const el = h('span', { class: 'token pick', draggable: 'true', title: tutorial ? 'practice thing' : tokenName(t), 'data-token': tokenKey(t) });
     el.innerHTML = tokenSvg(t, look);
     el.addEventListener('dragstart', (e) => e.dataTransfer?.setData('text/plain', tokenKey(t)));
     return el;
@@ -179,10 +227,15 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
   // Explore: a strip over the world, no limit. composition=no: every element at every size (they arrive whole, parts
   // never shown); composition=yes: cells only, so anything bigger has to be built by hand
   const addStrip = h('div', { class: 'add-strip', id: 'add-strip' });
-  if (!task) {
-    const order = shuffledTokens(cfg.seed, PALETTE_SALT.explore, cfg.hier && !cfg.composition ? 3 : 1);
+  const stripTiers = cfg.hier && !cfg.composition ? 3 : 1;
+  if (mainMode) {
+    const order = shuffledTokens(cfg.seed, PALETTE_SALT.explore, stripTiers);
     session.log('palette_order', { where: 'explore', order: order.map(tokenKey) });
     addStrip.append(h('span', { class: 'muted' }, 'drag in to add'), ...order.map(tokenPick));
+    stage.append(addStrip);
+  } else if (tutorial?.step === 'add') {
+    // a single grey practice picture: enough to learn the move, without previewing what the real strip offers
+    addStrip.append(h('span', { class: 'muted' }, 'drag in to add'), tokenPick({ tier: 0, type: 0 }));
     stage.append(addStrip);
   }
 
@@ -192,7 +245,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     e.preventDefault();
     const t = parseKey(e.dataTransfer?.getData('text/plain') ?? '');
     if (!t) return;
-    if (task ? spawns >= GEN.maxSpawns : phase !== 0) return; // main mode: Explore only
+    if (task ? spawns >= GEN.maxSpawns : tutorial ? tutorial.step !== 'add' : phase !== 0) return; // main mode: Explore only
     const r = renderer.canvas.getBoundingClientRect();
     const [x, y] = renderer.camera.screenToWorld(e.clientX - r.left, e.clientY - r.top);
     if (!inRect(renderer.camera.rect(), x, y)) return; // only inside the viewing window
@@ -221,6 +274,41 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     banner.set(`Task ${GEN.order.indexOf(task) + 1} of ${GEN.order.length}`, GEN.tasks[task].prompt, false, 'Continue');
     saveBackup(session);
   };
+  // ---- tutorial step: practice things placed by logged spawn actions, the step's text on the right, Next once done
+  const tutorialStatus = h('p', { class: 'task-status', id: 'tutorial-status' }, TUT.status);
+  const tutorialSkip = h('button', { class: 'link', id: 'tutorial-skip', style: 'display:none' }, TUT.skip);
+  let setupIds: number[] = [];
+  let tutorialDone = false;
+  const startTutorial = () => {
+    if (!tutorial) return;
+    const text = stepText(tutorial.step, parts);
+    phase = 0;
+    phaseStart = performance.now();
+    session.log('phase', { from: null, to: `tutorial_${tutorial.step}`, index: 0 });
+    const before = state.entities.length;
+    for (const a of setupActions(tutorial.step, parts, cfg.hier)) session.act(a); // set-up: not the participant's doing
+    setupIds = [];
+    for (let id = before; id < state.entities.length; id++) if (state.entities[id].parent < 0) setupIds.push(id);
+    const body = h('p', {});
+    body.innerHTML = text.text; // fixed text from tutorial.ts (may contain <b>)
+    side.style.display = '';
+    side.replaceChildren(h('section', { class: 'panel report task tutorial' }, h('h3', {}, text.title), body, tutorialStatus, tutorialSkip));
+    banner.set(`Practice ${tutorial.index + 1} of ${tutorial.count}`, text.title, false, 'Next');
+    tutorialSkip.addEventListener('click', () => {
+      session.log('tutorial_skip', { step: tutorial.step, tick: state.tick });
+      end('skip');
+    });
+  };
+  /** has the step's action been done? Then say so and unlock Next (once) */
+  function checkTutorial(): void {
+    if (!tutorial || tutorialDone || !stepDone(tutorial.step, progress, parts)) return;
+    tutorialDone = true;
+    session.log('tutorial_done', { step: tutorial.step, tick: state.tick });
+    tutorialStatus.textContent = TUT.done;
+    tutorialStatus.classList.add('done');
+    tutorialSkip.style.display = 'none';
+    banner.set(`Practice ${tutorial.index + 1} of ${tutorial.count}`, stepText(tutorial.step, parts).title, true, 'Next');
+  }
   const enterPhase = (i: number) => {
     const from = phase >= 0 ? PHASES[phase].key : null;
     phase = i;
@@ -258,7 +346,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     saveBackup(session);
   }
   const nextPhase = () => {
-    if (task) end('continue');
+    if (task || tutorial) end('continue');
     else if (phase === 0) enterPhase(1);
     else if (!report.next()) end();
   };
@@ -272,7 +360,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
   const frame = () => {
     const dt = Math.min(renderer.app.ticker.deltaMS, 100);
     fps = fps * 0.95 + (1000 / Math.max(1, renderer.app.ticker.deltaMS)) * 0.05;
-    if (!task && phase === 1) return; // report: the world is hidden and stopped
+    if (mainMode && phase === 1) return; // report: the world is hidden and stopped
     input.flush(dt);
     acc += dt;
     let n = 0;
@@ -300,13 +388,38 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     if (selected >= 0 && !state.entities[selected]?.alive) selected = -1;
     if (hovered >= 0 && !state.entities[hovered]?.alive) hovered = -1;
 
+    // Pixi only re-measures the stage when the browser window resizes; the side panel appearing (tasks, tutorial)
+    // shrinks the stage without that, which would leave the canvas too wide and the window off-centre
+    if (stage.clientWidth !== renderer.app.screen.width || stage.clientHeight !== renderer.app.screen.height) renderer.app.resize();
     layout = computeLayout(state);
-    renderer.draw(state, layout, { selected, hovered, debug: cfg.debug, contents: !cfg.composition ? 'never' : cfg.reveal ? 'hover' : 'always', skin, time: (performance.now() - t0) / 1000, flash: performance.now() < flash.until ? flash.id : -1 });
+    // tutorial: the hidden thing is in the window (step "arrows"); a white line while the two things are near ("react")
+    let links: [number, number][] | undefined;
+    if (tutorial?.step === 'arrows' && setupIds.length) {
+      const e = state.entities[setupIds[0]];
+      progress.targetInView = !!e?.alive && inRect(renderer.camera.rect(), e.x, e.y);
+    }
+    if (tutorial?.step === 'react' && setupIds.length >= 2) {
+      const [a, b] = setupIds;
+      const na = layout[a];
+      const nb = layout[b];
+      // the same "near" as a real encounter: edges within the smaller thing's range margin
+      const tier = Math.min(state.entities[a].tier, state.entities[b].tier);
+      const near = !!na && !!nb && Math.hypot(na.x - nb.x, na.y - nb.y) - na.r - nb.r <= DYNAMICS.rangeMargin[tier];
+      progress.linkMs = near ? progress.linkMs + dt : 0;
+      if (near) links = [[a, b]];
+    }
+    if (tutorial) {
+      checkTutorial();
+      if (!tutorialDone && performance.now() - phaseStart > TUT.skipAfterMs) tutorialSkip.style.display = '';
+    }
+    renderer.draw(state, layout, { selected, hovered, debug: cfg.debug, contents: !cfg.composition ? 'never' : cfg.reveal ? 'hover' : 'always', skin, time: (performance.now() - t0) / 1000, flash: performance.now() < flash.until ? flash.id : -1, links });
     mask.update(renderer.camera); // after draw: it has re-read the stage size
     logViewSetup();
     if (cfg.debug) inspect.update(inspectInfo());
 
-    if (task) {
+    if (tutorial) {
+      banner.setTimer(null); // no time limit
+    } else if (task) {
       const left = GEN.durationMs - (performance.now() - phaseStart);
       banner.setTimer(left);
       if (left <= 0) end('time');
@@ -367,14 +480,18 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
   renderer.app.ticker.add(frame);
 
   let ended = false;
-  function end(reason: 'continue' | 'time' = 'continue'): void {
+  function end(reason: 'continue' | 'time' | 'skip' = 'continue'): void {
     if (ended) return;
     ended = true;
     renderer.app.ticker.remove(frame);
     window.clearInterval(camTimer);
     window.clearInterval(backupTimer);
     notepad.dispose();
-    if (task) {
+    if (tutorial) {
+      session.log('tutorial_end', { step: tutorial.step, done: tutorialDone, reason });
+      session.log('phase', { from: `tutorial_${tutorial.step}`, to: 'end', index: 1 });
+      session.log('final_state', { tutorial: tutorial.step, done: tutorialDone });
+    } else if (task) {
       session.log('task_end', { task, success: success !== null, success_tick: success?.tick ?? null, tiers: success?.tiers ?? null, reason, spawns });
       session.log('phase', { from: `task_${task}`, to: 'end', index: 1 });
       session.log('final_state', { task, success: success !== null, spawns });
@@ -407,7 +524,8 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
 
   logViewSetup();
   session.log('view', renderer.camera.state());
-  if (task) startTask();
+  if (tutorial) startTutorial();
+  else if (task) startTask();
   else enterPhase(0);
   return done;
 }

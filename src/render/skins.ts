@@ -80,6 +80,22 @@ export const SKINS: Record<Skin, SkinDef> = {
   },
 };
 
+/**
+ * The practice look for the tutorial: everything white / grey (whatever its colour number) and every small thing a
+ * hexagon, so practising never shows which real colours do what. Not selectable by URL.
+ */
+const GREY = (c: number) => [c, c, c, c];
+export const TUTORIAL_SKIN: SkinDef = {
+  ...SKINS.biology,
+  cell: GREY(0xd9d9d9),
+  cellNames: ['grey', 'grey', 'grey', 'grey'],
+  nucleus: ['hexagon', 'hexagon', 'hexagon', 'hexagon'],
+  species: GREY(0xb3b3b3),
+  speciesNames: ['grey', 'grey', 'grey', 'grey'],
+  herd: GREY(0xeeeeee),
+  herdNames: ['grey', 'grey', 'grey', 'grey'],
+};
+
 export function lerpColor(a: number, b: number, t: number): number {
   const k = Math.min(1, Math.max(0, t));
   const ch = (s: number) => {

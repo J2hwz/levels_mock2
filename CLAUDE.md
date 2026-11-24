@@ -12,7 +12,12 @@ group what they saw and write rules about it. The study asks whether, and how, p
 - with their own laws;
 - with causes acting within and across levels.
 
-Phases (Explore + Report in one jsPsych trial, then one trial per generalisation task):
+Phases (a practice tutorial of one trial per step, then Explore + Report in one jsPsych trial, then one trial per
+generalisation task):
+0. **Tutorial:** one small practice world per control (select, drag, arrow keys, "things can react", add & remove, combine,
+   pull apart; the last two only with composition=yes), Next once done. Everything white / grey, lock & key and
+   catalysis off, the "react" white line is drawn by the app. Settings and text in `TUT` in `src/experiment/tutorial.ts`;
+   each step is its own `Session`, in the data file as `tutorial: [stepLog, …]`.
 1. **Explore:** 6 min, or 60 s with `short=1`. The instructions never mention levels. Participants can add elements from
    a picture strip (composition=yes: cells only; composition=no: all sizes) and delete the selected thing (Delete).
    The inspect panel is debug-only.
@@ -78,7 +83,7 @@ src/
   render/          Pixi renderer, skins (colours/shapes), camera + viewing window (view.ts), pure layout + hit testing, pointer -> Action
   log/             Logger (event stream) and Session (world + log; used by app and tests)
   ui/              report phase, picture tokens (tokens.ts), notepad, inspect panel, controls legend, phase banner
-  experiment/      jsPsych timeline, SandboxPlugin, the app loop (main + task mode), generalisation.ts (GEN), download/backup
+  experiment/      jsPsych timeline, SandboxPlugin, the app loop (main, task and tutorial mode), tutorial.ts (TUT), generalisation.ts (GEN), download/backup
   replay.ts        replays a log through sim/ and checks every logged hash
 scripts/           screenshots.mjs (Playwright run-through; re-records the replay fixture), replay.mjs (CLI)
 tests/             vitest: sim.test.ts (behaviour, determinism, replay), layout.test.ts, architecture.test.ts
