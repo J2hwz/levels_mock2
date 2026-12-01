@@ -494,3 +494,85 @@
   background: var(--panel);
   outline: 2px solid var(--accent);
 }
+
+/* ranking questions (after the tasks): a pool of pairs on the left, six numbered places on the right */
+.ranking-page {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+}
+.ranking {
+  max-width: 900px;
+  margin: 0 auto;
+}
+.ranking-columns {
+  display: flex;
+  gap: 32px;
+  align-items: flex-start;
+  margin-top: 12px;
+}
+.ranking-left,
+.ranking-right {
+  flex: 1;
+}
+.ranking-pool {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 300px;
+  padding: 8px;
+  border: 1px dashed var(--panel-2);
+  border-radius: 8px;
+  margin-top: 6px;
+}
+.ranking-slots {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ranking-slot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 8px;
+  border: 1px dashed var(--muted);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ranking-slot.filled {
+  border-style: solid;
+  border-color: var(--panel-2);
+}
+.ranking-number {
+  width: 1.5em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.ranking-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--panel-2);
+  border-radius: 8px;
+  cursor: grab;
+}
+.ranking-item.picked {
+  outline: 2px solid var(--accent);
+}
+.ranking-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ranking-plus {
+  color: var(--muted);
+  font-weight: 600;
+}
+.ranking-end {
+  font-weight: 600;
+}

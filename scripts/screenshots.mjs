@@ -671,6 +671,33 @@ for (const hier of [1, 0]) {
   await doTask('lock', '0:1', '0:3', 10, 'runthrough_5_task_lock.png'); // purple + green cells (zoom 0.85: ~12 world units apart)
   await doTask('catalysis', '1:0', '1:2', 53, 'runthrough_6_task_catalysis.png'); // light blue + red organisms
 
+  // ranking questions (after the tasks): drag every pair from the pool into a place; Next must stay locked until all six
+  // are placed. The first question is answered by dragging, the second by clicking a pair, then a place.
+  for (let q = 0; q < 2; q++) {
+    await page.waitForSelector('.ranking');
+    const question = await page.locator('.ranking').getAttribute('data-question');
+    const poolOrder = await page.locator('#ranking-pool .ranking-item').evaluateAll((els) => els.map((e) => e.dataset.pair));
+    await page.screenshot({ path: `${OUT}/runthrough_7_ranking_${question}_empty.png` });
+    let lockedUntilLast = true;
+    for (let i = 0; i < 6; i++) {
+      if (await page.locator('#phase-continue').isVisible()) lockedUntilLast = false;
+      const item = page.locator('#ranking-pool .ranking-item').first();
+      const slot = page.locator(`.ranking-slot[data-slot="${i}"]`);
+      if (q === 0) await item.dragTo(slot);
+      else {
+        await item.click();
+        await slot.click();
+      }
+    }
+    // move the last place to the top (a swap through the slots)
+    await page.locator('.ranking-slot[data-slot="5"] .ranking-item').dragTo(page.locator('.ranking-slot[data-slot="0"]'));
+    const unlocked = await page.locator('#phase-continue').isVisible();
+    const ranked = await page.locator('.ranking-slot .ranking-item').evaluateAll((els) => els.map((e) => e.dataset.pair));
+    console.log(`ranking ${question}: pool order ${poolOrder.join(' ')} | ranked ${ranked.join(' ')} | Next locked until all placed: ${lockedUntilLast}, unlocked after: ${unlocked}`);
+    await page.screenshot({ path: `${OUT}/runthrough_7_ranking_${question}_done.png` });
+    await page.locator('#phase-continue').click();
+  }
+
   // end screen: download
   const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#download-data').click()]);
   const path = 'tests/fixtures/browser-session.json';
@@ -691,6 +718,8 @@ for (const hier of [1, 0]) {
     console.log('window log: view', count('view'), '| view_setup', count('view_setup'), '| view_key', count('view_key'), '| view_stats', count('view_stats'),
       '| camera (should be 0)', count('camera'), '| sim events tagged inView', tagged.length, `(${tagged.filter((e) => e.payload.inView).length} in view)`);
     console.log('first view_setup:', JSON.stringify(log.events.find((e) => e.type === 'view_setup')?.payload), '| a view_stats:', JSON.stringify(log.events.find((e) => e.type === 'view_stats')?.payload));
+    const finals = log.events.filter((e) => e.type === 'ranking_final').map((e) => `${e.payload.question}: ${e.payload.ranking.join(' ')} (complete ${e.payload.complete})`);
+    console.log('ranking_final:', finals.join(' | '), '| ranking moves logged:', log.events.filter((e) => e.type === 'ranking').length);
     for (const t of log.tutorial ?? []) {
       const end = t.events.find((e) => e.type === 'tutorial_end');
       console.log(`tutorial ${t.header.config.tutorial}:`, JSON.stringify(end?.payload));
@@ -705,7 +734,7 @@ for (const hier of [1, 0]) {
     return k ? (localStorage.getItem(k)?.length ?? 0) : 0;
   });
   console.log('localStorage backup bytes:', backup);
-  await page.screenshot({ path: `${OUT}/runthrough_7_end.png` });
+  await page.screenshot({ path: `${OUT}/runthrough_8_end.png` });
   await page.close();
 }
 

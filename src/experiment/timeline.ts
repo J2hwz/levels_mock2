@@ -4,7 +4,9 @@ import { type JsPsych, initJsPsych } from 'jspsych';
 import type { Config } from '../config';
 import { Session } from '../log/session';
 import { GEN, type TaskKey } from './generalisation';
+import { RankingPlugin } from './RankingPlugin';
 import { SandboxPlugin } from './SandboxPlugin';
+import { questionOrder } from '../ui/ranking';
 import { TUT, type TutorialKey, tutorialSteps } from './tutorial';
 import { download, fileName, saveBackup } from './storage';
 
@@ -122,6 +124,21 @@ export function run(cfg: Config): JsPsych {
     };
   });
 
+  // ranking questions: after the tasks, because they show which colours interact. Both questions, in a random order
+  // from the seed; skipped in the flat world (only one size, nothing to rank)
+  const rankingTrials = cfg.hier
+    ? questionOrder(cfg.seed).map((question, i) => ({
+        type: RankingPlugin,
+        config: cfg,
+        question,
+        position: i + 1,
+        getSession: () => session,
+        on_finish: () => {
+          if (session) saveBackup(session, tasks, tutorial);
+        },
+      }))
+    : [];
+
   const end = {
     type: HtmlButtonResponse,
     stimulus: () => `<div class="prose"><h1>Thank you!</h1>
@@ -140,6 +157,6 @@ export function run(cfg: Config): JsPsych {
     },
   };
 
-  void jsPsych.run([welcome, tutorialIntro, ...tutorialTrials, instructions, sandbox, genIntro, ...taskTrials, end]);
+  void jsPsych.run([welcome, tutorialIntro, ...tutorialTrials, instructions, sandbox, genIntro, ...taskTrials, ...rankingTrials, end]);
   return jsPsych;
 }

@@ -92,6 +92,13 @@ describe('replay', () => {
       expect.objectContaining({ kind: 'makeup', n: 4, member: { tier: 1, type: 0 }, whole: { tier: 2, type: 0 } }),
       expect.objectContaining({ kind: 'other' }),
     ]));
+    // ranking questions (after the tasks): both answered, each a full ranking of the six size pairs
+    const finals = log.events.filter((e: { type: string }) => e.type === 'ranking_final').map((e: { payload: { question: string; ranking: string[]; complete: boolean } }) => e.payload);
+    expect(finals.map((f: { question: string }) => f.question).sort()).toEqual(['catalysis', 'lock']);
+    for (const f of finals) {
+      expect(f.complete).toBe(true);
+      expect([...f.ranking].sort()).toEqual(['cc', 'ch', 'co', 'hh', 'oh', 'oo']);
+    }
     // tutorial: one replayable log per practice step (7 with composition=yes), each done for real in the run-through
     expect(log.tutorial.map((t: { header: { config: { tutorial: string } } }) => t.header.config.tutorial)).toEqual(['select', 'drag', 'arrows', 'react', 'add', 'combine', 'detach']);
     for (const t of log.tutorial) {

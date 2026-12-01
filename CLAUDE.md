@@ -30,6 +30,10 @@ generalisation task):
    something start spinning" (success = any catalysis, any sizes). Settings and text are in `GEN` in
    `src/experiment/generalisation.ts`. Each task is its own `Session`. The data file is the main log plus
    `generalisation: [taskLog, taskLog]`, and every log replays on its own.
+4. **Ranking questions:** after the tasks (they reveal which colours interact), one per colour pair (purple + green "stick
+   together", light blue + red "start spinning"), in a seeded random order: drag the six size pairs into places from most
+   to least likely. Text in `RANKING` in `src/ui/ranking.ts`; logged in the main log (`ranking_order`, `ranking`,
+   `ranking_final`). Skipped when hier=0.
 
 Everything participants do is logged, and the world is **deterministic**, so any session can be replayed exactly.
 

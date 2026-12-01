@@ -380,10 +380,22 @@ step's text in a panel on the right, and **Next** once the step's action is done
    the participant's own `chance` and `cross` (under `none` the tasks can't succeed). At most 30 drops per task; no notepad.
    Text, order, duration, drop limit and the target `{rule}` of each task are in `GEN` in
    `src/experiment/generalisation.ts` (`TUNE:`).
+4. **Ranking questions**: after the tasks (they show which colours interact, so they must not come before the tasks), two
+   questions, one per interacting colour pair, in a random order drawn from the seed:
+   - **purple + green**: "When these two meet, how likely are they to **stick together**?"
+   - **light blue + red**: "When these two meet, how likely is one of them to **start spinning**?"
+
+   Each lists the six size pairs as pictures, each side showing that size in both colours, e.g.
+   `[small purple / small green] + [large purple / large green]` (same-size pairs show the same side twice). The pairs
+   start in a pool in a random order from the seed; participants drag each into one of six places, from **most likely**
+   (1) to **least likely** (6), or click a pair and then a place. Dropping onto a filled place swaps the two (or sends
+   the one there back to the pool). **Next** unlocks once all six are placed. Skipped in the flat condition (one size
+   only). Text in `RANKING` in `src/ui/ranking.ts` (`TUNE:`); the page is `src/experiment/RankingPlugin.ts`. The answers
+   use the `PAIR_ORDER` keys (`cc oo hh co ch oh`), so they line up with the participant's drawn `pairChance`.
 
 jsPsych timeline: welcome → practice intro → practice steps (see "Tutorial") → 2 instruction pages (your notepad, your
-first task) → sandbox (Explore + Report) → generalisation intro → task lock → task catalysis → end screen with a download
-button.
+first task) → sandbox (Explore + Report) → generalisation intro → task lock → task catalysis → 2 ranking questions (random
+order) → end screen with a download button.
 
 ## Architecture
 
@@ -434,6 +446,12 @@ adds `tutorial: <step>` and `herds: 0, lone: 0, free: 0, move: false, lock: fals
 Practice logs have the usual event types (spawns of the set-up, then the participant's actions), plus
 `tutorial_done {step, tick}` (the step's action was done; Next unlocked), `tutorial_skip {step, tick}`,
 `tutorial_end {step, done, reason: "continue"|"skip"}` and `final_state {tutorial, done}`.
+
+The ranking questions are logged in the **main** log, after its `session_end` (they come after the tasks; replay reads
+only actions and hashes, so they don't affect it): `ranking_order {question: "lock"|"catalysis", position: 1|2, items}`
+(the pool order shown), `ranking {question, op: "place"|"remove"|"swap", pair, slot, …}` for every move (slots 0–5,
+0 = most likely), and `ranking_final {question, ranking, complete, skipped}` (`ranking`: the pair keys from most to least
+likely).
 Task logs have the same event types, plus `task_success {task, tick, tiers}`, `task_end {task, success, success_tick, tiers, reason:
 "continue"|"time", spawns}` (`tiers`: the two sizes of the pair that did it, or `null`), and `final_state {task, success, spawns}`.
 
