@@ -134,7 +134,10 @@ code is `src/sim/pairs.ts`; `chanceOf` returns the drawn number / 100 and ignore
   range: pick a grid cell at random per participant, then redraw the usual way until a draw lands in it. Not used by
   the experiment.
 - `analysis/ordered_skew_mixing.ipynb` (plain Python) shows the ordered draw on its own, with no filtering: the distribution
-  of the sequences, and the two-dimensional distribution of skew G and mixing ŵ that results.
+  of the sequences, and the two-dimensional distribution of skew G and mixing ŵ that results. Its last section simulates
+  how evenly participants (× 2 mechanisms) cover the (ŵ, G) plane for different numbers of participants: the usual draw,
+  the rectangle of `flat_skew_mixing.ipynb`, and targeting every reachable grid square (the "dome"), dealt at random or
+  balanced. Not used by the experiment.
 
 ## Tuning the interactions
 
