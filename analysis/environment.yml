@@ -1,0 +1,19 @@
+# Conda environment for the notebooks in analysis/.
+#   conda env create -f analysis/environment.yml
+#   conda activate levels-analysis
+# Then pick the "levels-analysis" kernel in VS Code / Jupyter, or run a notebook headless:
+#   jupyter nbconvert --to notebook --execute --inplace analysis/mixing_variable_T.ipynb
+name: levels-analysis
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy
+  - libblas=*=*openblas   # OpenBLAS, not MKL: MKL's matrix product crashes the kernel on this machine (exit 127)
+  - scipy
+  - pandas
+  - matplotlib
+  - ipywidgets      # interactive panel in pair_chances.ipynb
+  - ipykernel       # lets VS Code / Jupyter run the notebooks
+  - nbconvert       # headless execution
+  - nbformat
