@@ -4,3 +4,4 @@ dist/
 .claude/settings.local.json
 screenshots/
 .ipynb_checkpoints/
+other_figures/
