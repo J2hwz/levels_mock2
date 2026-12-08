@@ -23,7 +23,7 @@ import { GEN, type TaskKey, isTaskSuccess } from './generalisation';
 import { saveBackup as saveMainBackup } from './storage';
 import { TUT, type TutorialKey, emptyProgress, setupActions, stepDone, stepText } from './tutorial';
 
-/** A tutorial step to run, and where it sits in the tutorial (for "Practice 2 of 7"). */
+/** A tutorial step to run, and where it sits in the tutorial (for "Tutorial 2 of 7"). */
 export interface TutorialRun {
   step: TutorialKey;
   index: number;
@@ -206,7 +206,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
   // ---- palettes of pictures that participants drag onto the world to add that element (the sim's spawn action)
   const look = { colours: [skin.cell.map(hex), skin.species.map(hex), skin.herd.map(hex)], shapes: skin.wobble > 0 ? skin.nucleus : skin.glyph };
   const tokenPick = (t: Token) => {
-    const el = h('span', { class: 'token pick', draggable: 'true', title: tutorial ? 'practice thing' : tokenName(t), 'data-token': tokenKey(t) });
+    const el = h('span', { class: 'token pick', draggable: 'true', title: tutorial ? 'tutorial thing' : tokenName(t), 'data-token': tokenKey(t) });
     el.innerHTML = tokenSvg(t, look);
     el.addEventListener('dragstart', (e) => e.dataTransfer?.setData('text/plain', tokenKey(t)));
     return el;
@@ -293,7 +293,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     body.innerHTML = text.text; // fixed text from tutorial.ts (may contain <b>)
     side.style.display = '';
     side.replaceChildren(h('section', { class: 'panel report task tutorial' }, h('h3', {}, text.title), body, tutorialStatus, tutorialSkip));
-    banner.set(`Practice ${tutorial.index + 1} of ${tutorial.count}`, text.title, false, 'Next');
+    banner.set(`Tutorial ${tutorial.index + 1} of ${tutorial.count}`, text.title, false, 'Next');
     tutorialSkip.addEventListener('click', () => {
       session.log('tutorial_skip', { step: tutorial.step, tick: state.tick });
       end('skip');
@@ -307,7 +307,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     tutorialStatus.textContent = TUT.done;
     tutorialStatus.classList.add('done');
     tutorialSkip.style.display = 'none';
-    banner.set(`Practice ${tutorial.index + 1} of ${tutorial.count}`, stepText(tutorial.step, parts).title, true, 'Next');
+    banner.set(`Tutorial ${tutorial.index + 1} of ${tutorial.count}`, stepText(tutorial.step, parts).title, true, 'Next');
   }
   const enterPhase = (i: number) => {
     const from = phase >= 0 ? PHASES[phase].key : null;

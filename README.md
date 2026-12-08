@@ -34,7 +34,7 @@ download to the participant's own computer; nothing is sent anywhere.
 | param   | values                    | default    | meaning |
 |---------|---------------------------|------------|---------|
 | `hier`  | `1` \| `0`                | `1`        | hierarchy condition (cells/organisms/herds) vs flat (cells only) |
-| `composition` | `yes` \| `no`     | `yes`      | **condition.** `yes`: organisms and herds show what they are made of on hover, and participants can combine, join and pull things apart; composites drain and fall apart outside their size band. `no`: the same world (same seed, same parts behind the scenes), but parts are never shown or usable: hovering shows only the colour, clicks select only whole things, C, drop-to-join and pulling parts out do nothing, nothing drains or falls apart, no health bars, the add strip offers every element at every size (they arrive whole) instead of cells only, and the instructions and Controls box leave out those abilities. Lock & key and catalysis still work between whole things |
+| `composition` | `yes` \| `no`     | `yes`      | **condition.** `yes`: organisms and herds show what they are made of on hover, and participants can combine, join and pull things apart; composites burst at once outside their size band. `no`: the same world (same seed, same parts behind the scenes), but parts are never shown or usable: hovering shows only the colour, clicks select only whole things, C, drop-to-join and pulling parts out do nothing, nothing bursts or falls apart, no health bars, the add strip offers every element at every size (they arrive whole) instead of cells only, and the instructions and Controls box leave out those abilities. Lock & key and catalysis still work between whole things |
 | `skin`  | `biology` \| `abstract`   | `biology`  | rendering only; the simulation is identical |
 | `seed`  | integer                   | random     | world seed (the random default is logged in the header) |
 | `eps`   | 0..1                      | `0.05`     | cross-unit leakage |
@@ -45,8 +45,8 @@ download to the participant's own computer; nothing is sent anywhere.
 | `lock`  | `1` \| `0`                | `1`        | lock & key at every level (purple + green bind; same-size chance per encounter 90 % cells / 50 % organisms / 10 % herds; different sizes: see "Size-pair chances"). Every bond lets go after 12 s (`DYNAMICS.bondTicks`) |
 | `catalysis` | `1` \| `0`            | `1`        | catalysis at every level (light blue makes red spin; same-size chance per encounter 50 % cells / 90 % organisms / 10 % herds; different sizes: see "Size-pair chances") |
 | `similar` | levels                  | none       | similarity ("birds of a feather") at these levels |
-| `org`   | `min-unstable`            | `4-6`      | membrane size band: stable (optimal) with 4–5 cells, drains below 4 or at 6+ |
-| `herd`  | `min-unstable`            | `3-5`      | haze size band: stable (optimal) with 3–4 membranes, drains below 3 or at 5+ |
+| `org`   | `min-unstable`            | `2-5`      | membrane size band: holds together with 2–4 cells, bursts at once with 1 or 5+ |
+| `herd`  | `min-unstable`            | `2-4`      | haze size band: holds together with 2–3 membranes, bursts at once with 1 or 4+ |
 | `free`  | 0..600                    | `170`      | number of loose cells floating around at the start |
 | `herds` | 0..12                     | `8`        | number of herds (hazes) at the start |
 | `lone`  | 0..40                     | `22`       | number of lone organisms (membranes) at the start |
@@ -268,7 +268,7 @@ similarRepel: [false, true, true],
 | drop things together | nothing is built: they just meet (so lock & key and catalysis can be seen) |
 | C while dragging | join the compatible parent it touches, else combine it with every loose same-level thing touching it into a new parent one level up (2+ cells → organism, 2+ organisms → herd, if the grammar allows); the drag continues with the result |
 | drag a picture from the add strip onto the world | add that element there (Explore; `spawn` action). The strip sits at the bottom of the world. composition=yes and the flat world: the 4 cells only, so anything bigger must be built by hand. composition=no: all 12 elements, cells, membranes and hazes (they arrive whole, made of their recipe-0 parts). No limit. The pictures are in a random order from the seed (`palette_order` `where: "explore"`) |
-| Delete (or Backspace) | remove the selected thing and everything inside it (`remove` action). A selected part leaves its whole, which may then drain; the last part takes its empty whole with it. composition=no: only whole things can be selected, so a membrane or haze goes with its hidden parts. Also works in the generalisation tasks (it does not give back a drop) |
+| Delete (or Backspace) | remove the selected thing and everything inside it (`remove` action). A selected part leaves its whole, which bursts if only one part is left; the last part takes its empty whole with it. composition=no: only whole things can be selected, so a membrane or haze goes with its hidden parts. Also works in the generalisation tasks (it does not give back a drop) |
 | ← ↑ → ↓ (arrow keys) | scroll the world under the viewing window (see "Viewing window"). There is no zoom, and dragging the background does nothing |
 | S (debug only) | `swapRealisation` on the selection |
 
@@ -325,6 +325,17 @@ settings in `TUT`, marked `TUNE:`). Each step is its own short sandbox trial: an
 `move` off) with **lock & key and catalysis off**, a few practice things placed by ordinary logged `spawn` actions, the
 step's text in a panel on the right, and **Next** once the step's action is done. A "Skip this step" link appears after
 45 s (`TUT.skipAfterMs`), so nobody gets stuck.
+
+Participants see it called the **tutorial** ("Tutorial 1 of 7"). The intro page says a quiz follows. The "Moving things"
+step also says that the world has simple physics: you can drag one thing over another, but when you let go they are
+pushed apart (true in every condition; tested in `tests/tutorial.test.ts`).
+
+**Comprehension quiz.** After the last step comes a 5-question yes/no quiz (`TUT.quiz`, marked `TUNE:`), the same in
+every condition: click before dragging (yes), arrow keys zoom (no), white line when things react (yes), dropped things
+stay on top of each other (no), tutorial things look like the real ones (no). All five are required. Any wrong answer
+shows "Some of your answers were not correct" (not which ones), and the participant goes through the **whole tutorial
+again**, with no limit, until all five are right. Every attempt is recorded (`tutorial_quiz`, `tutorial_attempt` under
+"Data format").
 
 | # | step | practice world | done when |
 |---|---|---|---|
@@ -396,9 +407,11 @@ step's text in a panel on the right, and **Next** once the step's action is done
    only). Text in `RANKING` in `src/ui/ranking.ts` (`TUNE:`); the page is `src/experiment/RankingPlugin.ts`. The answers
    use the `PAIR_ORDER` keys (`cc oo hh co ch oh`), so they line up with the participant's drawn `pairChance`.
 
-jsPsych timeline: welcome → practice intro → practice steps (see "Tutorial") → 2 instruction pages (your notepad, your
+jsPsych timeline: consent form → welcome → tutorial intro → tutorial steps → comprehension quiz (repeats until all
+correct; see "Tutorial") → 2 instruction pages (your notepad, your
 first task) → sandbox (Explore + Report) → generalisation intro → task lock → task catalysis → 2 ranking questions (random
-order) → end screen with a download button.
+order) → demographics → end screen with a download button. The consent form (one **Proceed** button, plus a print button) is the
+IRB-approved text of `levels_consent.docx`, in `CONSENT` in `src/ui/consent.ts`; change its wording only with IRB approval.
 
 ## Architecture
 
@@ -448,7 +461,8 @@ adds `tutorial: <step>` and `herds: 0, lone: 0, free: 0, move: false, lock: fals
 `header` and `events`, so every practice world and task world replays on its own (`npm run replay` checks them all).
 Practice logs have the usual event types (spawns of the set-up, then the participant's actions), plus
 `tutorial_done {step, tick}` (the step's action was done; Next unlocked), `tutorial_skip {step, tick}`,
-`tutorial_end {step, done, reason: "continue"|"skip"}` and `final_state {tutorial, done}`.
+`tutorial_end {step, done, reason: "continue"|"skip"}`, `final_state {tutorial, done}`, and `tutorial_attempt {attempt}`
+(1, 2, …: a failed quiz repeats the whole tutorial, so `tutorial` holds the step logs of every attempt, in order).
 
 The ranking questions are logged in the **main** log, after its `session_end` (they come after the tasks; replay reads
 only actions and hashes, so they don't affect it): `ranking_order {question: "lock"|"catalysis", position: 1|2, items}`
@@ -475,6 +489,8 @@ Task logs have the same event types, plus `task_success {task, tick, tiers}`, `t
 | type | payload |
 |---|---|
 | `session_start` | `{hash}` of the generated world |
+| `tutorial_quiz` | `{attempt, answers, correct, passed}`: one per quiz attempt, in order (`answers`: question id → "yes"/"no"; `correct`: one flag per question in `TUT.quiz` order). Logged right after the session starts, since the tutorial comes before it. A participant who needed *n* attempts has *n* events, the last one passed |
+| `consent` | `{form, agreed_at}`: the consent form agreed to (its CPHS number) and when **Proceed** was clicked (ISO time). Logged right after the session starts, since the consent page comes before it |
 | `action` | an `Action`: `select{id}`, `dragStart{id,x,y}`, `dragMove{id,x,y}`, `dragEnd{id}`, `detach{id}`, `join{id,parent}`, `combine{ids}` (2+, dragged first), `swap{id}`, `spawn{tier, type, x, y}` (a picture dropped onto the world, in Explore or a generalisation task), `remove{id}` (Delete: the selected thing and everything inside it). Coordinates are sim/world units |
 | `hover` | `{id}` on every hover-target change (`null` = nothing) |
 | `view` | `{x, y, w, h}`: the viewing window (top-left corner and size, world units), at the start and every 250 ms during Explore and the tasks. None during the report: the world is hidden and stopped, so `view_stats`/`hash`/`snapshot`/`hover` events also stop, and report events carry the frozen `t_tick`, plus `t_ms`. (Files from before the viewing window have `camera {x, y, zoom}` instead, with x, y the centre) |
@@ -498,6 +514,7 @@ Task logs have the same event types, plus `task_success {task, tick, tiers}`, `t
 | `final_state` | `{report: {describe, rules, organise}, notes}` (`notes` = the notepad text). Rules: `{kind: "interaction", a, b, outcome}`, `{kind: "makeup", n, member, whole}`, `{kind: "other", text}` |
 | `session_end` | `{tick, hash}`, the hash the replay must reproduce |
 | `legend` | `{open}` when the controls legend is hidden/shown |
+| `demographics` | `{age, gender, games, ease, strategy, concentration}`: the demographics form (`src/ui/demographics.ts`, from `demographics.js`), all required. `age` is a number; `games` (experience with 2D computer games) and `ease` are "1"–"7" strings; `gender`, `strategy` and `concentration` are the option or free text |
 | `download` | `{file}` |
 
 ### Determinism and replay
@@ -521,13 +538,14 @@ Where the brief left something open, I chose the following.
 
 **World**
 - World is 2400 × 1600 units with soft walls. Participants see it through the viewing window (see "Viewing window"), which starts at the world centre.
-- **Sizes** (physical: what you see is what collides and what you click). Cells have radius 7 (`P.cellR`; cell contact,
-  reach and stress radii scale with it). Organisms hold their cells on a ring of `6 + 2.4n`. Herds hold their organisms on
-  a ring of `16 + 11n` with a padding of 4, so a 4-organism herd has radius ~93 (with 5-cell organisms); herds touch at `P.rmin[2]` = 180.
+- **Sizes** (physical: what you see is what collides and what you click). Cells have radius 10.5 (`P.cellR`; cells touch at
+  `P.rmin[0]` = 22). Organisms hold their cells on a ring of `6 + 2.8n` (`ringRadius`), so a 4-cell organism has radius ~31.7;
+  organisms touch at `P.rmin[1]` = 68. Herds hold their organisms on a ring of `11 + 11n` with a padding of 4, so a 3-organism
+  herd has radius ~80 (with 4-cell organisms); herds touch at `P.rmin[2]` = 180.
   Herds are drawn with a **double border** (outer ring plus a thinner inner ring). Where catalysis can turn them, organisms and
   herds carry an outlined **rotation knob** on the rim (organisms ~22 % of their radius, herds ~14 %).
-- Grammar: 4 colours at every level (light blue, purple, red, green). Each colour of organism and herd has 2 recipes (realisations), built from `COMPOSITION` (default `'same'`: own colour only, 5 / 4 cells and 4 / 3 organisms). **Generation always uses recipe 0**; recipe 1 appears only via the debug swap.
-- `herds` herds (default 8; they cycle through the four colours), `lone` lone organisms (default 22; skipped if cells inside organisms would exceed 380), then `free` loose cells (default 170). Defaults live in `DEFAULTS` in `src/config.ts`. Each starting herd has 4 organisms of 5 cells (recipe 0 of `COMPOSITION`). With 8 herds that gives 54 organisms and ~440 cells at the start (seed 42: 440 cells, 54 organisms). Tests check the loose-cell count and the cap over 32 seeds. More loose cells means more crowding: at seed 42 about 5 organisms die in 3 min with 120 loose cells (2 with 50, 9 with 200).
+- Grammar: 4 colours at every level (light blue, purple, red, green). Each colour of organism and herd has 2 recipes (realisations), built from `COMPOSITION` (default `'same'`: own colour only, 4 / 3 cells and 3 / 2 organisms). **Generation always uses recipe 0**; recipe 1 appears only via the debug swap.
+- `herds` herds (default 8; they cycle through the four colours), `lone` lone organisms (default 22; skipped if cells inside organisms would exceed 380), then `free` loose cells (default 170). Defaults live in `DEFAULTS` in `src/config.ts`. Each starting herd has 3 organisms of 4 cells (recipe 0 of `COMPOSITION`). With 8 herds that gives 46 organisms (24 in herds, 22 lone) and ~354 cells at the start (seed 42: 354 cells, 46 organisms). Tests check the loose-cell count and the cap over 32 seeds. More loose cells means more crowding: at seed 42 about 5 organisms died in 3 min with 120 loose cells (2 with 50, 9 with 200), measured with the earlier, larger organisms and smaller cells.
 - The laws (3×3 cell, 3×3 organism, 2×2 herd matrices, cruise speeds and turn rates) are drawn from the seed, so each seed is a different "physics".
 - **Same-colour attraction (`same`):** the cell law matrix is drawn per seed, so for roughly half the seeds' cell types same-colour cells attract (the values depend on the seed). With `same=0` (default) any positive same-colour entry is set to 0. Similarity (`similar`) is a separate, opt-in attraction and is not affected.
 - Interaction kernel is particle-life style: repulsive core below `rmin`, matrix-weighted triangular kernel up to `rmax`.
@@ -537,15 +555,15 @@ Where the brief left something open, I chose the following.
 - Only free (top-level) organisms and herds self-propel (cruise along their heading, which turns at a per-kind rate). Members are carried by springs.
 - The hormone threshold is 0.25. Health decays at 0.15 × excess per s and recovers at 0.03 per s. In a 3-min probe (seed 42, no interaction) about 3 organisms died.
 - A herd dissolves when it has no organisms left. An organism emptied by detaching dies with `cause: "empty"`.
-- **Size bands** (`org`, `herd`): a membrane is stable with `[min, unstable)` cells (default 4–5), a haze with `[min, unstable)`
-  membranes (default 3–4). Outside its band a composite loses 0.05 health/s (~20 s to fall apart), on top of the hormone decay;
-  it recovers only inside its band. At 0 it falls apart into free parts (`cause: "size"`). Herds now carry health too; their bar
-  shows only when below full. Generated recipes use only stable sizes (organisms `[min, unstable-1]`, herds `[min, unstable-2]`
-  for recipe 0 to stay within the cell budget).
-- **Join rule:** a free entity can join a parent one tier up if the parent is below its unstable size (8 cells / 7 organisms by default, so a participant can over-fill it by one and make it drain) and the entity's type appears in *any* recipe of the parent's species/kind. A bound pair joins together, so there must be room and a fitting type for both. It joins the nearest such parent within the two radii + 25 units. The join happens only when C is pressed while dragging (via the pure `findJoinTarget`) and is logged as an explicit `join` action.
+- **Size bands** (`org`, `herd`): a membrane holds together with `[min, unstable)` cells (default 2–4), a haze with
+  `[min, unstable)` membranes (default 2–3). Outside its band (a part too many, or only one left) a composite **bursts at once**,
+  in the same tick, into its free parts (`cause: "size"`). There is no size-based health drain: organism health still falls with
+  the hormone, and herd health stays full. Generated sizes (`COMPOSITION.sizes`) are clamped into the bands; `'custom'` counts are
+  not, so keep them inside the bands or those wholes burst at the start. If a dragged whole bursts, the drag ends.
+- **Join rule:** a free entity can join a parent one tier up if the parent is below its unstable size (5 cells / 4 organisms by default, so a participant can over-fill it by one and make it burst) and the entity's type appears in *any* recipe of the parent's species/kind. A bound pair joins together, so there must be room and a fitting type for both. It joins the nearest such parent within the two radii + 25 units. The join happens only when C is pressed while dragging (via the pure `findJoinTarget`) and is logged as an explicit `join` action.
 - **Combine rule:** on C, if no parent takes the dragged entity, it and the loose same-tier things touching it (`findCombineGroup`, logged as `combine`) found a new parent one tier up, at their
   centroid. A bound member's partner must be in the group (pairs are never split). Its species/herd kind must accept every type (each type appears in some recipe, as for join); among those, the
-  recipe covering most of the founders' types wins, with ties going to the lowest kind and then the lowest recipe. A founded composite usually starts below the size band, so it drains unless it is grown to the minimum by ordinary joins. Combining is off in the flat condition.
+  recipe covering most of the founders' types wins, with ties going to the lowest kind and then the lowest recipe. Two or more founders are within the band by default; founding with more than the maximum (5+ cells, 4+ organisms) bursts at once. Combining is off in the flat condition.
 - Dragging translates the entity and its whole subtree to the pointer. The dragged entity is held still (velocity 0) while held. At most one `dragMove` is logged per frame.
 - Selection is logged as an action but does not change the world. There are no time controls (pause / speed) or
   isolation; they were removed, along with their `speed` and `isolate` actions. Data files recorded before that removal no

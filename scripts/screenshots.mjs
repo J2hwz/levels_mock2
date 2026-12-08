@@ -16,29 +16,63 @@ const base = server.resolvedUrls.local[0].replace(/\/$/, '');
 const browser = await chromium.launch();
 const errors = [];
 
+/** Skip every tutorial step (debug skip button) until the quiz appears. */
+async function skipTutorialSteps(page) {
+  while (!(await page.locator('#jspsych-survey-html-form').isVisible())) {
+    if (await page.locator('#phase-skip').isVisible()) await page.locator('#phase-skip').click();
+    await page.waitForTimeout(150);
+  }
+}
+
+/** The quiz's right answers (TUT.quiz in src/experiment/tutorial.ts; keep in step). */
+const QUIZ = { click_then_drag: 'yes', arrows_zoom: 'no', white_line: 'yes', drop_stays: 'no', same_look: 'no' };
+
+/** Answer the tutorial quiz: all right, or with question number `wrong` (1-5) answered wrongly. */
+async function answerQuiz(page, { wrong = 0, shot = '' } = {}) {
+  await page.waitForSelector('#jspsych-survey-html-form');
+  let i = 0;
+  for (const [id, answer] of Object.entries(QUIZ)) {
+    i++;
+    const pick = i === wrong ? (answer === 'yes' ? 'no' : 'yes') : answer;
+    await page.locator(`input[name="${id}"][value="${pick}"]`).check();
+  }
+  if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Submit' }).click();
+}
+
 /**
- * Open the app and get to Explore. The practice (tutorial) steps are skipped with the debug skip button, unless
- * `practise` is given: then it does every step for real (see practiseTutorial).
+ * Open the app and get to Explore. The tutorial steps are skipped with the debug skip button and the quiz answered
+ * right, unless `practise` is given: then it does every step for real (see practiseTutorial), fails the quiz once,
+ * redoes the tutorial and passes.
  */
 async function openSandbox(query, practise = false) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   page.on('console', (m) => m.type() === 'error' && errors.push(`${query}: ${m.text()}`));
   page.on('pageerror', (e) => errors.push(`${query}: ${e.message}`));
   await page.goto(`${base}/${query}`);
+  if (practise) await page.screenshot({ path: `${OUT}/consent.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Proceed' }).click();
   await page.getByRole('button', { name: 'Begin' }).click();
   if (practise) await page.screenshot({ path: `${OUT}/tutorial_0_intro.png` });
-  await page.getByRole('button', { name: 'Start the practice' }).click();
+  await page.getByRole('button', { name: 'Start the tutorial' }).click();
   if (practise) {
     await practiseTutorial(page);
+    // the run-through fails the quiz once on purpose (one wrong answer), redoes the tutorial (skipping its steps), then passes
+    await answerQuiz(page, { wrong: 1, shot: 'tutorial_8_quiz' });
+    console.log('quiz failed once -> feedback:', await page.locator('#jspsych-html-button-response-stimulus').innerText());
+    await page.screenshot({ path: `${OUT}/tutorial_9_quiz_failed.png` });
+    await page.getByRole('button', { name: 'Redo the tutorial' }).click();
+    await page.getByRole('button', { name: 'Start the tutorial' }).click();
+    await skipTutorialSteps(page);
+    await answerQuiz(page);
+    await page.screenshot({ path: `${OUT}/tutorial_10_quiz_passed.png` });
   } else {
-    // skip every practice step until the instruction pages appear
     await page.waitForSelector('.phase-title');
     console.log(`${query}: ${await page.locator('.phase-title').innerText()} (${await page.locator('.phase-text').innerText()})`);
-    while (!(await page.locator('#jspsych-instructions-next').isVisible())) {
-      await page.locator('#phase-skip').click();
-      await page.waitForTimeout(150);
-    }
+    await skipTutorialSteps(page);
+    await answerQuiz(page);
   }
+  await page.getByRole('button', { name: 'Continue' }).click();
   for (let i = 0; i < 2; i++) await page.locator('#jspsych-instructions-next').click(); // "Your notepad", "Your first task"
   await page.waitForSelector('canvas.world-canvas');
   return page;
@@ -521,7 +555,9 @@ for (const hier of [1, 0]) {
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         const mx = (a.x + b.x) / 2;
         const my = (a.y + b.y) / 2;
-        if (others.some((o) => Math.hypot(o.x - mx, o.y - my) < 250)) continue;
+        // away from wholes and the world's edge, so the camera can centre on it and the controls legend covers nothing
+        if (mx < 700 || mx > 1700 || my < 500 || my > 1100) continue;
+        if (others.some((o) => Math.hypot(o.x - mx, o.y - my) < 160)) continue;
         if (!best || d < best.d) best = { a: a.id, b: b.id, d, mx, my };
       }
     }
@@ -698,6 +734,20 @@ for (const hier of [1, 0]) {
     await page.locator('#phase-continue').click();
   }
 
+  // demographics: Finish must not advance while required fields are empty; then fill everything and finish
+  await page.waitForSelector('#jspsych-survey-html-form');
+  await page.getByRole('button', { name: 'Finish' }).click();
+  await page.waitForTimeout(300);
+  console.log('demographics: empty form blocked:', await page.locator('#jspsych-survey-html-form').isVisible());
+  await page.locator('input[name="age"]').fill('30');
+  await page.locator('input[name="gender"][value="Female"]').check();
+  await page.locator('input[name="games"][value="4"]').check();
+  await page.locator('input[name="ease"][value="5"]').check();
+  await page.locator('textarea[name="strategy"]').fill('I watched which colours stuck together.');
+  await page.locator('input[name="concentration"][value="Yes"]').check();
+  await page.screenshot({ path: `${OUT}/runthrough_8_demographics.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Finish' }).click();
+
   // end screen: download
   const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#download-data').click()]);
   const path = 'tests/fixtures/browser-session.json';
@@ -707,6 +757,7 @@ for (const hier of [1, 0]) {
     const { readFileSync } = await import('node:fs');
     const log = JSON.parse(readFileSync(path, 'utf8'));
     const notes = log.events.filter((e) => e.type === 'notepad' || e.type === 'notepad_toggle').map((e) => `${e.type}:${e.payload.reason ?? e.payload.open}`);
+    console.log('demographics logged:', JSON.stringify(log.events.find((e) => e.type === 'demographics')?.payload));
     const final = log.events.find((e) => e.type === 'final_state');
     console.log('notepad events:', notes.join(' '), '| final notes:', JSON.stringify(final.payload.notes));
     console.log('final report:', JSON.stringify(final.payload.report));
@@ -722,8 +773,10 @@ for (const hier of [1, 0]) {
     console.log('ranking_final:', finals.join(' | '), '| ranking moves logged:', log.events.filter((e) => e.type === 'ranking').length);
     for (const t of log.tutorial ?? []) {
       const end = t.events.find((e) => e.type === 'tutorial_end');
-      console.log(`tutorial ${t.header.config.tutorial}:`, JSON.stringify(end?.payload));
+      const att = t.events.find((e) => e.type === 'tutorial_attempt')?.payload.attempt;
+      console.log(`tutorial ${t.header.config.tutorial} (attempt ${att}):`, JSON.stringify(end?.payload));
     }
+    console.log('tutorial_quiz:', log.events.filter((e) => e.type === 'tutorial_quiz').map((e) => `attempt ${e.payload.attempt} passed ${e.payload.passed} [${e.payload.correct.map((c) => (c ? 1 : 0)).join('')}]`).join(' | '));
     for (const g of log.generalisation ?? []) {
       const end = g.events.find((e) => e.type === 'task_end');
       console.log(`generalisation ${g.header.config.task}:`, JSON.stringify(end?.payload), 'spawns logged:', g.events.filter((e) => e.type === 'action' && e.payload.kind === 'spawn').length);

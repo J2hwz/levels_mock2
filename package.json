@@ -15,6 +15,7 @@
   "dependencies": {
     "@jspsych/plugin-html-button-response": "^2.1.0",
     "@jspsych/plugin-instructions": "^2.1.0",
+    "@jspsych/plugin-survey-html-form": "^2.1.0",
     "jspsych": "^8.3.0",
     "pixi.js": "^8.22.0"
   },

@@ -71,11 +71,11 @@ export interface Dynamics {
   similar: readonly boolean[];
 }
 
-// TUNE: optimal sizes (size bands [min, unstable)): a composite keeps its health only with min..unstable-1 members;
-// fewer or more and it drains (DYNAMICS.sizeDecay) and falls apart. The app's defaults are DEFAULTS.org / herd in
-// src/config.ts (these are the fallbacks). Organisms: 4-5 cells. Herds: 3-4 organisms.
-export const DEFAULT_ORG: readonly [number, number] = [4, 6];
-export const DEFAULT_HERD: readonly [number, number] = [3, 5];
+// TUNE: composite sizes (size bands [min, unstable)): a composite holds together only with min..unstable-1 members;
+// fewer or more and it bursts at once into its parts (step 7). The app's defaults are DEFAULTS.org / herd in
+// src/config.ts (these are the fallbacks). Organisms: 2-4 cells. Herds: 2-3 organisms.
+export const DEFAULT_ORG: readonly [number, number] = [2, 5];
+export const DEFAULT_HERD: readonly [number, number] = [2, 4];
 
 // =====================================================================================================
 // TUNE: interaction mechanisms. Which pairs bind / catalyse, how likely, and how strong every mechanism is.
@@ -121,7 +121,7 @@ export const DYNAMICS = {
   /** ... with this strength at contact, fading to 0 at the range, per level (cells only by default) */
   lockRepel: [100, 0, 0],
   /** before binding: two free, unbound lock-pair things within this range (centre to centre, so it follows the sizes:
-   * cells 7, herds ~93) pull gently toward each other ... */
+   * cells 10.5, herds ~80) pull gently toward each other ... */
   lockAttractR: [56, 90, 200],
   /** ... with this strength at contact, fading to 0 at the range, per level (stops once an encounter has been tried) */
   lockAttract: [50, 20, 8],
@@ -137,8 +137,6 @@ export const DYNAMICS = {
   combineMargin: [8, 20],
   /** similarity: like types attract, unlike repel (same kernel as the laws) */
   simGain: [45, 18, 20],
-  /** health lost per second while a composite is outside its size band */
-  sizeDecay: 0.05,
 };
 
 export type CompositionMode = 'same' | 'pairs' | 'mostly' | 'custom';
@@ -154,14 +152,16 @@ export type CompositionMode = 'same' | 'pairs' | 'mostly' | 'custom';
  *   'mostly' at least `mostlyShare` of its own colour, the rest drawn at random by the seed.
  *   'custom' exactly the counts in `custom`: per colour, per recipe, how many of each member colour.
  *
- * Sizes are clamped into the size bands (`org`, `herd`: [min, unstable)) so the generated world is stable.
+ * Sizes are clamped into the size bands (`org`, `herd`: [min, unstable)) so the generated world is stable. 'custom'
+ * counts are not clamped: keep each recipe's total inside the band (organisms 2-4, herds 2-3), or those wholes burst at
+ * once.
  * Who may join or combine follows from the recipes: a thing can join a parent if its colour appears in a recipe of
  * the parent's colour, and loose things can combine if one colour's recipes accept all of them.
  */
 export const COMPOSITION = {
   mode: 'same' as CompositionMode,
   /** members per recipe [recipe 0, recipe 1], for 'same' / 'pairs' / 'mostly' */
-  sizes: { organism: [5, 4], herd: [4, 3] },
+  sizes: { organism: [4, 3], herd: [3, 2] },
   /** 'pairs': partner colour of each colour (light blue+green, purple+red) */
   pairs: [3, 2, 1, 0],
   pairShare: 0.6,
@@ -170,16 +170,16 @@ export const COMPOSITION = {
   /** 'custom': [colour][recipe] = counts of member colours [light blue, purple, red, green] */
   custom: {
     organism: [
-      [[5, 0, 0, 0], [4, 0, 0, 0]],
-      [[0, 5, 0, 0], [0, 4, 0, 0]],
-      [[0, 0, 5, 0], [0, 0, 4, 0]],
-      [[0, 0, 0, 5], [0, 0, 0, 4]],
-    ],
-    herd: [
       [[4, 0, 0, 0], [3, 0, 0, 0]],
       [[0, 4, 0, 0], [0, 3, 0, 0]],
       [[0, 0, 4, 0], [0, 0, 3, 0]],
       [[0, 0, 0, 4], [0, 0, 0, 3]],
+    ],
+    herd: [
+      [[3, 0, 0, 0], [2, 0, 0, 0]],
+      [[0, 3, 0, 0], [0, 2, 0, 0]],
+      [[0, 0, 3, 0], [0, 0, 2, 0]],
+      [[0, 0, 0, 3], [0, 0, 0, 2]],
     ],
   },
 };
@@ -362,8 +362,8 @@ export const P = {
   ticksPerSecond: 30,
   worldW: 2400,
   worldH: 1600,
-  // TUNE: cell radius (world units). Cell contact (rmin[0]), reach (rmax[0]) and the stress radii below are scaled with it.
-  cellR: 7,
+  // TUNE: cell radius (world units). Change rmin[0] (cell contact) with it; organisms grow with it (naturalRadius).
+  cellR: 10.5,
   damping: 0.9,
   maxSpeed: 400,
   /** four colours at every level: 0 light blue, 1 purple, 2 red, 3 green */
@@ -381,8 +381,9 @@ export const P = {
   freeCells: 140,
   // TUNE: same-tier interactions, per level [T0, T1, T2]: core range (rmin), reach (rmax),
   // contact repulsion strength (repel) and overall strength of the laws (gain)
-  // (rmin: cells touch at 2 x cellR + 1; herds at about twice a 4-organism herd's radius)
-  rmin: [15, 58, 180],
+  // (rmin: cells touch at 2 x cellR + 1; organisms at about twice a 4-cell organism's radius + 4; herds at about twice
+  // a herd's radius)
+  rmin: [22, 68, 180],
   rmax: [63, 220, 800],
   repel: [600, 400, 300],
   gain: [150, 60, 70],
@@ -427,9 +428,12 @@ export const P = {
 // ---------------------------------------------------------------- geometry helpers
 
 export function ringRadius(tier: Tier, n: number): number {
-  if (tier === 1) return 6 + 2.4 * n;
-  // TUNE: herd ring radius for n organisms (smaller = tighter, smaller herds; organisms stay clear of each other for 3-5)
-  if (tier === 2) return 16 + 11 * n;
+  // TUNE: organism ring radius for n cells (the cells' centres sit on it; it must leave the cells, radius P.cellR, clear
+  // of each other for 2-4)
+  if (tier === 1) return 6 + 2.8 * n;
+  // TUNE: herd ring radius for n organisms (smaller = tighter, smaller herds; organisms stay clear of each other for 2-3).
+  // 11 rather than 16 + ...: with the bigger cells (cellR 10.5) organisms grew by ~5, so herds keep their old size
+  if (tier === 2) return 11 + 11 * n;
   return 0;
 }
 
@@ -1020,7 +1024,7 @@ export function canJoin(s: WorldState, childId: number, parentId: number): boole
   if (!c || !p || !c.alive || !p.alive || c.parent >= 0 || p.tier !== c.tier + 1) return false;
   const group = withPartner(s, childId).map((id) => s.entities[id]);
   if (group.some((g) => !g.alive || g.parent >= 0)) return false;
-  // joins are allowed up to the unstable size: over-filling makes the composite drain
+  // joins are allowed up to the unstable size: over-filling makes the composite burst
   if (p.children.length + group.length - 1 >= band(s.config, p.tier)[1]) return false;
   const recipes = p.tier === 1 ? s.grammar.species[p.type] : s.grammar.herds[p.type];
   return group.every((g) => recipes.some((rc) => rc.includes(g.type)));
@@ -1700,23 +1704,25 @@ function advance(s: WorldState, events: SimEvent[]): void {
     if (drift && e.tier === 2) e.angle += s.laws.spin2[e.type] * P.dt;
   }
 
-  // 7. light goal: organism health, plus the size band of organisms and herds.
+  // 7. light goal: organism health; organisms and herds outside their size band burst at once.
   // compose=false: composites never drain or fall apart (that would show what they are made of).
   if (hier && s.config.compose !== false) {
     for (const o of byTier[1]) {
       if (!o.alive) continue;
       const ex = o.hormone - P.hormoneThr;
-      const out = outsideBand(s, o);
-      let dh = ex > 0 ? -P.healthDecay * ex : out ? 0 : P.healthRecover;
-      if (out) dh -= DYNAMICS.sizeDecay;
+      // too few or too many cells: it bursts at once
+      if (outsideBand(s, o)) {
+        dissolveOrganism(s, o, 'size', events);
+        continue;
+      }
+      const dh = ex > 0 ? -P.healthDecay * ex : P.healthRecover;
       o.health = Math.min(1, Math.max(0, o.health + dh * P.dt));
-      if (o.health <= 0) dissolveOrganism(s, o, out ? 'size' : 'health', events);
+      if (o.health <= 0) dissolveOrganism(s, o, 'health', events);
     }
     for (const h of byTier[2]) {
       if (!h.alive) continue;
-      const out = outsideBand(s, h);
-      h.health = Math.min(1, Math.max(0, h.health + (out ? -DYNAMICS.sizeDecay : P.healthRecover) * P.dt));
-      if (h.health <= 0) dissolveHerd(s, h, events);
+      // too few or too many organisms: it bursts at once
+      if (outsideBand(s, h)) dissolveHerd(s, h, events);
     }
   } else if (!hier) {
     // region "stress" = crowding: cells inside relative to the count expected from uniform spread

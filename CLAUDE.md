@@ -14,10 +14,12 @@ group what they saw and write rules about it. The study asks whether, and how, p
 
 Phases (a practice tutorial of one trial per step, then Explore + Report in one jsPsych trial, then one trial per
 generalisation task):
-0. **Tutorial:** one small practice world per control (select, drag, arrow keys, "things can react", add & remove, combine,
+0. **Tutorial** (participants see "Tutorial"): one small practice world per control (select, drag, arrow keys, "things can react", add & remove, combine,
    pull apart; the last two only with composition=yes), Next once done. Everything white / grey, lock & key and
    catalysis off, the "react" white line is drawn by the app. Settings and text in `TUT` in `src/experiment/tutorial.ts`;
-   each step is its own `Session`, in the data file as `tutorial: [stepLog, …]`.
+   each step is its own `Session`, in the data file as `tutorial: [stepLog, …]`. It ends with a 5-question yes/no
+   comprehension quiz (`TUT.quiz`); any wrong answer repeats the whole tutorial until all are right (`tutorial_quiz`
+   events in the main log, `tutorial_attempt` in each step log).
 1. **Explore:** 6 min, or 60 s with `short=1`. The instructions never mention levels. Participants can add elements from
    a picture strip (composition=yes: cells only; composition=no: all sizes) and delete the selected thing (Delete).
    The inspect panel is debug-only.
@@ -56,7 +58,8 @@ Keep conditions comparable: a change meant for one condition must not silently a
 - **Four types at every level,** numbered the same way: `0 light blue, 1 purple, 2 red, 3 green`. Only cells draw a shape:
   circle, triangle, square, star. Organisms and herds are plain colour.
 - **Composition** (what makes up what) is set in `COMPOSITION` in `src/sim/world.ts`. The default is `'same'`: a colour is made only
-  of its own colour. Size bands (`org`, `herd`) make composites drain and fall apart outside `[min, unstable)`.
+  of its own colour. Size bands (`org`, `herd`, default organisms 2–4 cells, herds 2–3 organisms) make composites burst at once outside
+  `[min, unstable)`. Cells have radius `P.cellR` (10.5); organism / herd sizes come from `ringRadius()`.
 - **Mechanisms** (`DYNAMICS`, `PAIR_RULES`). Lock & key and catalysis act between any two sizes with the size-pair
   chance `chanceOf` (README "Size-pair chances"); different sizes only between free-standing things. Similarity and laws
   act within a level only:

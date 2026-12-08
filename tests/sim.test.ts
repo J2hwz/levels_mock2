@@ -99,16 +99,23 @@ describe('replay', () => {
       expect(f.complete).toBe(true);
       expect([...f.ranking].sort()).toEqual(['cc', 'ch', 'co', 'hh', 'oh', 'oo']);
     }
-    // tutorial: one replayable log per practice step (7 with composition=yes), each done for real in the run-through
-    expect(log.tutorial.map((t: { header: { config: { tutorial: string } } }) => t.header.config.tutorial)).toEqual(['select', 'drag', 'arrows', 'react', 'add', 'combine', 'detach']);
-    for (const t of log.tutorial) {
-      const r = replay(t);
+    // tutorial: one replayable log per practice step (7 with composition=yes) and attempt. The run-through does every
+    // step for real, fails the quiz once on purpose, then skips the steps of attempt 2 and passes
+    const STEPS = ['select', 'drag', 'arrows', 'react', 'add', 'combine', 'detach'];
+    expect(log.tutorial.map((t: { header: { config: { tutorial: string } } }) => t.header.config.tutorial)).toEqual([...STEPS, ...STEPS]);
+    log.tutorial.forEach((t: { header: { config: Record<string, unknown> }; events: { type: string; payload: Record<string, unknown> }[] }, i: number) => {
+      const attempt = i < STEPS.length ? 1 : 2;
+      const r = replay(t as never);
       expect(r.mismatches).toEqual([]);
       expect(r.ok).toBe(true);
-      expect(t.events.find((e: { type: string }) => e.type === 'tutorial_end').payload).toMatchObject({ step: t.header.config.tutorial, done: true });
+      expect(t.events.find((e) => e.type === 'tutorial_attempt')?.payload).toEqual({ attempt });
+      expect(t.events.find((e) => e.type === 'tutorial_end')?.payload).toMatchObject({ step: t.header.config.tutorial, done: attempt === 1 });
       // the practice world has no real mechanisms
       expect(t.header.config).toMatchObject({ lock: false, catalysis: false, move: false, herds: 0, lone: 0, free: 0 });
-    }
+    });
+    // the quiz: failed once (one wrong answer), then passed
+    const quizzes = log.events.filter((e: { type: string }) => e.type === 'tutorial_quiz').map((e: { payload: { attempt: number; passed: boolean } }) => [e.payload.attempt, e.payload.passed]);
+    expect(quizzes).toEqual([[1, false], [2, true]]);
     // generalisation: one replayable log per task, each with its drops and an end record
     expect(log.generalisation.map((g: { header: { config: { task: string } } }) => g.header.config.task)).toEqual(['lock', 'catalysis']);
     for (const g of log.generalisation) {
@@ -896,7 +903,7 @@ describe('catalysis (light blue makes red spin, every level, chance per encounte
       () => {
         DYNAMICS.catChance = ALWAYS;
         COMPOSITION.mode = 'custom';
-        COMPOSITION.custom.herd[LIGHT_BLUE] = [[2, 0, 2, 0], [3, 0, 2, 0]];
+        COMPOSITION.custom.herd[LIGHT_BLUE] = [[1, 0, 2, 0], [2, 0, 1, 0]]; // 3 organisms: herds hold 2-3
       },
       () => {
         const s = dynWorld({ catalysis: true });
@@ -964,13 +971,13 @@ describe('composition (COMPOSITION)', () => {
     expect(new Set(s.entities.filter((e) => e.tier === 2).map((e) => e.type)).size).toBe(4); // all four colours appear
   });
 
-  it("'pairs': own colour plus its partner, 3:2 in a recipe of 5", () =>
+  it("'pairs': own colour plus its partner, 3:1 in a recipe of 4", () =>
     withSettings(
       () => (COMPOSITION.mode = 'pairs'),
       () => {
         const s = createWorld({ hier: true, eps: 0.05, seed: 42 });
-        expect(s.grammar.species[PURPLE][0]).toEqual([PURPLE, PURPLE, PURPLE, RED, RED]);
-        expect(s.grammar.species[LIGHT_BLUE][0]).toEqual([LIGHT_BLUE, LIGHT_BLUE, LIGHT_BLUE, GREEN, GREEN]);
+        expect(s.grammar.species[PURPLE][0]).toEqual([PURPLE, PURPLE, PURPLE, RED]);
+        expect(s.grammar.species[LIGHT_BLUE][0]).toEqual([LIGHT_BLUE, LIGHT_BLUE, LIGHT_BLUE, GREEN]);
       },
     ));
 
@@ -978,12 +985,12 @@ describe('composition (COMPOSITION)', () => {
     withSettings(
       () => {
         COMPOSITION.mode = 'custom';
-        COMPOSITION.custom.organism[GREEN] = [[1, 0, 0, 4], [0, 2, 0, 4]];
+        COMPOSITION.custom.organism[GREEN] = [[1, 0, 0, 3], [0, 2, 0, 2]];
       },
       () => {
         const s = createWorld({ hier: true, eps: 0.05, seed: 42 });
-        expect(s.grammar.species[GREEN]).toEqual([[0, 3, 3, 3, 3], [1, 1, 3, 3, 3, 3]]);
-        expect(s.grammar.species[RED][0]).toEqual([2, 2, 2, 2, 2]);
+        expect(s.grammar.species[GREEN]).toEqual([[0, 3, 3, 3], [1, 1, 3, 3]]);
+        expect(s.grammar.species[RED][0]).toEqual([2, 2, 2, 2]);
       },
     ));
 
@@ -1105,26 +1112,19 @@ describe('size band', () => {
     throw new Error('nothing to combine');
   };
 
-  it('a 2-cell founding drains and falls apart unless grown to the minimum', () => {
+  it('a 2-cell founding holds together; a 2-organism herd too (both at the minimum)', () => {
     const s = dynWorld({}, { move: false });
+    expect(band(s.config, 1)[0]).toBe(2);
+    expect(band(s.config, 2)[0]).toBe(2);
     const o = founded(s, 0);
-    const evs = ticks(s, 30 * 25);
-    expect(o.alive).toBe(false);
-    expect(evs).toContainEqual(expect.objectContaining({ kind: 'organism_death', id: o.id, cause: 'size' }));
-
-    const t = dynWorld({}, { move: false });
-    const g = founded(t, 0);
-    const [min] = band(t.config, 1);
-    for (const c of t.entities.filter((e) => e.alive && e.tier === 0 && e.parent < 0)) {
-      if (g.children.length >= min) break;
-      if (canJoin(t, c.id, g.id)) applyAction(t, { kind: 'join', id: c.id, parent: g.id });
-    }
-    expect(g.children.length).toBe(min);
-    ticks(t, 30 * 30);
-    expect(g.alive).toBe(true);
+    const h = founded(s, 1);
+    ticks(s, 30 * 25);
+    expect(o.alive).toBe(true);
+    expect(h.alive).toBe(true);
+    expect(h.health).toBe(1);
   });
 
-  it('over-filling to the unstable size makes it drain', () => {
+  it('joining one past the maximum bursts the whole at once, freeing its parts', () => {
     const s = dynWorld({}, { move: false });
     const o = s.entities.find((e) => e.tier === 1 && e.parent < 0)!;
     const [, unstable] = band(s.config, 1);
@@ -1133,24 +1133,29 @@ describe('size band', () => {
       if (canJoin(s, c.id, o.id)) applyAction(s, { kind: 'join', id: c.id, parent: o.id });
     }
     expect(o.children.length).toBe(unstable);
-    const free = s.entities.find((e) => e.alive && e.tier === 0 && e.parent < 0 && canJoin(s, e.id, o.id));
-    expect(free).toBeUndefined(); // no joins past the unstable size
-    ticks(s, 60);
-    expect(o.health).toBeLessThan(0.95);
-  });
-
-  it('a 2-organism herd dissolves and frees its organisms', () => {
-    const s = dynWorld({}, { move: false });
-    const h = founded(s, 1);
-    const members = h.children.slice();
-    const evs = ticks(s, 30 * 25);
-    expect(h.alive).toBe(false);
-    expect(evs).toContainEqual(expect.objectContaining({ kind: 'herd_dissolved', id: h.id, cause: 'size', organisms: members }));
+    const members = o.children.slice();
+    expect(s.entities.find((e) => e.alive && e.tier === 0 && e.parent < 0 && canJoin(s, e.id, o.id))).toBeUndefined(); // no joins past it
+    const evs = ticks(s, 1);
+    expect(o.alive).toBe(false);
+    expect(evs).toContainEqual(expect.objectContaining({ kind: 'organism_death', id: o.id, cause: 'size' }));
     for (const m of members) expect(s.entities[m].parent).toBe(-1);
   });
 
-  /** health after 30 s of a whole resized to n members (removed members are moved far away, so nothing crowds it) */
-  const healthAt = (tier: 1 | 2, n: number) => {
+  it('a herd left with one organism bursts at once and frees it', () => {
+    const s = dynWorld({}, { move: false });
+    const h = founded(s, 1);
+    const [a, b] = h.children;
+    applyAction(s, { kind: 'detach', id: b });
+    place(s, b, 2300, 300);
+    const evs = ticks(s, 1);
+    expect(h.alive).toBe(false);
+    expect(evs).toContainEqual(expect.objectContaining({ kind: 'herd_dissolved', id: h.id, cause: 'size', organisms: [a] }));
+    expect(s.entities[a].parent).toBe(-1);
+  });
+
+  /** a whole resized to n members (removed members are moved far away, so nothing crowds it): alive after one tick,
+   * and its health after 30 s (0 if it fell apart) */
+  const resized = (tier: 1 | 2, n: number) => {
     const s = dynWorld({}, { move: false });
     const p = s.entities.find((e) => e.alive && e.tier === tier && e.parent < 0)!;
     let far = 200;
@@ -1166,24 +1171,26 @@ describe('size band', () => {
       if (canJoin(s, e.id, p.id)) applyAction(s, { kind: 'join', id: e.id, parent: p.id });
     }
     expect(p.children.length).toBe(n);
+    ticks(s, 1);
+    const afterOneTick = p.alive;
     ticks(s, 30 * 30);
-    return p.alive ? p.health : 0;
+    return { afterOneTick, health: p.alive ? p.health : 0 };
   };
 
-  it('organisms keep their health with 4-5 cells; fewer or more drain', () => {
+  it('organisms hold together with 2-4 cells; 1 or 5 and they burst at once', () => {
     const [min, unstable] = band(dynWorld({}).config, 1);
-    expect([min, unstable]).toEqual([4, 6]);
-    for (let n = min; n < unstable; n++) expect(healthAt(1, n)).toBe(1);
-    expect(healthAt(1, min - 1)).toBeLessThan(0.9);
-    expect(healthAt(1, unstable)).toBeLessThan(0.9);
+    expect([min, unstable]).toEqual([2, 5]);
+    for (let n = min; n < unstable; n++) expect(resized(1, n)).toEqual({ afterOneTick: true, health: 1 });
+    expect(resized(1, min - 1).afterOneTick).toBe(false);
+    expect(resized(1, unstable).afterOneTick).toBe(false);
   });
 
-  it('herds keep their health with 3-4 organisms; fewer or more drain', () => {
+  it('herds hold together with 2-3 organisms; 1 or 4 and they burst at once', () => {
     const [min, unstable] = band(dynWorld({}).config, 2);
-    expect([min, unstable]).toEqual([3, 5]);
-    for (let n = min; n < unstable; n++) expect(healthAt(2, n)).toBe(1);
-    expect(healthAt(2, min - 1)).toBeLessThan(0.9);
-    expect(healthAt(2, unstable)).toBeLessThan(0.9);
+    expect([min, unstable]).toEqual([2, 4]);
+    for (let n = min; n < unstable; n++) expect(resized(2, n)).toEqual({ afterOneTick: true, health: 1 });
+    expect(resized(2, min - 1).afterOneTick).toBe(false);
+    expect(resized(2, unstable).afterOneTick).toBe(false);
   });
 });
 
@@ -1191,14 +1198,19 @@ describe('sizes and spacing', () => {
   it('cells on an organism ring and organisms on a herd ring never overlap, for every reachable size', () => {
     const s = createWorld({ hier: true, eps: 0.05, seed: 42 });
     const orgR = Math.max(...s.entities.filter((e) => e.tier === 1).map((o) => naturalRadius(s, o)));
-    for (let n = 3; n <= band(s.config, 1)[1]; n++) expect(2 * ringRadius(1, n) * Math.sin(Math.PI / n)).toBeGreaterThan(2 * P.cellR);
-    for (let n = 3; n <= band(s.config, 2)[1]; n++) expect(2 * ringRadius(2, n) * Math.sin(Math.PI / n)).toBeGreaterThan(2 * orgR);
+    for (let n = 2; n <= band(s.config, 1)[1]; n++) expect(2 * ringRadius(1, n) * Math.sin(Math.PI / n)).toBeGreaterThan(2 * P.cellR);
+    for (let n = 2; n <= band(s.config, 2)[1]; n++) expect(2 * ringRadius(2, n) * Math.sin(Math.PI / n)).toBeGreaterThan(2 * orgR);
   });
 
-  it('herds are drawn ~25% smaller than before (a 4-organism herd: radius ~91, was ~121)', () => {
+  it('bigger cells (radius 10.5, was 7), organisms a little bigger, herds the same size as before', () => {
+    expect(P.cellR).toBe(10.5);
     const s = createWorld({ hier: true, eps: 0.05, seed: 42 });
-    const herd = s.entities.find((e) => e.tier === 2 && e.children.length === 4)!;
-    expect(naturalRadius(s, herd)).toBeLessThan(0.8 * 121);
+    const org4 = s.entities.find((e) => e.tier === 1 && e.children.length === 4)!;
+    const herd3 = s.entities.find((e) => e.tier === 2 && e.children.length === 3 && e.children.every((c) => s.entities[c].children.length === 4))!;
+    // before: a 4-cell organism 26.6, a herd of three of them 79.6
+    expect(naturalRadius(s, org4)).toBeGreaterThan(26.6);
+    expect(naturalRadius(s, org4)).toBeLessThan(1.25 * 26.6);
+    expect(Math.abs(naturalRadius(s, herd3) - 79.6)).toBeLessThan(1);
   });
 });
 
@@ -1533,6 +1545,10 @@ describe('size-pair chances: who interacts across sizes (cross = w)', () => {
         expect(cell.bond).toBe(org.id);
         applyAction(s, { kind: 'spawn', tier: 1, type: PURPLE_, x: 900, y: 800 });
         const home = s.entities.filter((e) => e.tier === 1).at(-1)!;
+        // make room: a full organism (4 cells) would burst with a 5th
+        const spare = home.children[home.children.length - 1];
+        applyAction(s, { kind: 'detach', id: spare });
+        place(s, spare, 2300, 1500);
         expect(canJoin(s, cell.id, home.id)).toBe(true);
         applyAction(s, { kind: 'join', id: cell.id, parent: home.id });
         expect(cell.parent).toBe(home.id);

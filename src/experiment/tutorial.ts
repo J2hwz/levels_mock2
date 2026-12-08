@@ -32,13 +32,62 @@ export const TUT = {
   /** step "arrows": the hidden thing starts this far beyond the window's right edge, in the blurred margin (world units) */
   hiddenGap: 80,
   intro:
-    'First, a short practice. You will try out each way of doing things in a small practice world. ' +
+    'First, a short tutorial. You will try out each way of doing things in a small tutorial world. ' +
     'Do what each step asks; <b>Next</b> appears when you have done it. ' +
-    'The things in the practice <b>look different from the real ones</b>, so nothing here tells you how the real world works.',
+    'The things in the tutorial <b>look different from the real ones</b>, so nothing here tells you how the real world works.' +
+    '</p><p><b>At the end there is a short quiz about what you learned. If any answer is wrong, you will go through the ' +
+    'tutorial again, so please pay attention.</b>',
   done: 'Well done! Press Next to continue.',
   skip: 'Skip this step',
   status: 'Try it in the window on the left.',
+  // TUNE: the comprehension quiz at the end of the tutorial. All five must be right, or the whole tutorial is done
+  // again (no limit). The same five in every condition: they only ask about steps every condition has.
+  quiz: {
+    title: 'Quick quiz',
+    intro: 'Please answer these questions about the tutorial.',
+    questions: [
+      { id: 'click_then_drag', text: 'To move something, do you have to click on it first, and then drag it?', answer: 'yes' },
+      { id: 'arrows_zoom', text: 'Do the arrow keys zoom in and out of the world?', answer: 'no' },
+      { id: 'white_line', text: 'When two things react, does a white line link them?', answer: 'yes' },
+      { id: 'drop_stays', text: 'If you drop one thing on top of another and let go, do they stay on top of each other?', answer: 'no' },
+      { id: 'same_look', text: 'Do the things in the tutorial look the same as the real ones?', answer: 'no' },
+    ] as readonly QuizQuestion[],
+    button: 'Submit',
+    failed: 'Some of your answers were not correct. Please go through the tutorial again.',
+    failedButton: 'Redo the tutorial',
+    passed: 'All correct! Now on to the study.',
+    passedButton: 'Continue',
+  },
 };
+
+export interface QuizQuestion {
+  id: string;
+  text: string;
+  answer: 'yes' | 'no';
+}
+
+/** Mark a quiz: `answers` maps question id to 'yes' / 'no' (a missing answer counts as wrong). */
+export function checkQuiz(answers: Record<string, unknown>, questions: readonly QuizQuestion[] = TUT.quiz.questions): { correct: boolean[]; passed: boolean } {
+  const correct = questions.map((q) => answers[q.id] === q.answer);
+  return { correct, passed: correct.every(Boolean) };
+}
+
+/** The quiz form: one required Yes / No pair per question, styled like the demographics form. */
+export function quizHtml(questions: readonly QuizQuestion[] = TUT.quiz.questions): string {
+  return `<style>
+      .quiz-q { margin-bottom: 28px; }
+      .quiz-q p { font-weight: bold; margin-bottom: 8px; }
+      .quiz-q label { margin-right: 24px; }
+    </style>
+    <div style="text-align: left;">
+      ${questions.map((q, i) => `
+      <div class="quiz-q">
+        <p>${i + 1}. ${q.text}</p>
+        <label><input name="${q.id}" type="radio" value="yes" required /> Yes</label>
+        <label><input name="${q.id}" type="radio" value="no" /> No</label>
+      </div>`).join('')}
+    </div>`;
+}
 
 /** The text of each step; `parts` = wholes and their parts exist and can be used (hier and composition=yes). */
 export function stepText(step: TutorialKey, parts: boolean): TutorialText {
@@ -57,7 +106,14 @@ export function stepText(step: TutorialKey, parts: boolean): TutorialText {
             text: '<b>Hover</b> over the thing in the window to highlight it, <b>click</b> it to select it, then press <b>Esc</b> to clear the selection.',
           };
     case 'drag':
-      return { title: 'Moving things', text: 'Select the thing, then <b>drag</b> it somewhere else in the window.' };
+      return {
+        title: 'Moving things',
+        text:
+          'Select the thing, then <b>drag</b> it somewhere else in the window. ' +
+          'Things <b>must</b> be selected before you can drag it. <br>' + 
+          'The world has simple <b>physics</b>: things bump into each other. You can drag one thing over another, ' +
+          'but when you let go, they are pushed apart.',
+      };
     case 'arrows':
       return {
         title: 'Looking around',

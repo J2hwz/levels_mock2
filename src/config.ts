@@ -1,6 +1,6 @@
 // All experiment dials + URL-param parsing.
 // ?hier=1|0&composition=yes|no&movement=random|laws&cross=0..1&skin=biology|abstract&seed=42&eps=0.05&move=1|0&wander=1&reveal=1|0
-//  &lock=1|0&catalysis=1|0&similar=0,1,2|all&org=4-6&herd=3-5&free=140&herds=7&lone=18&same=0|1&chance=graded|uniform|none&pairs=draw|rule&total=300&cap=100&short=1&debug=1
+//  &lock=1|0&catalysis=1|0&similar=0,1,2|all&org=2-5&herd=2-4&free=140&herds=7&lone=18&same=0|1&chance=graded|uniform|none&pairs=draw|rule&total=300&cap=100&short=1&debug=1
 
 import { type PairChances, drawPairChances } from './sim/pairs';
 import { hash01 } from './sim/rng';
@@ -93,9 +93,10 @@ export const DEFAULTS = {
   reveal: true,
   lock: true,
   catalysis: true,
-  /** optimal sizes [min, unstable): organisms keep their health with 4-5 cells, herds with 3-4 organisms */
-  org: [4, 6] as [number, number],
-  herd: [3, 5] as [number, number],
+  // TUNE: composite sizes [min, unstable): organisms hold together with 2-4 cells, herds with 2-3 organisms. Fewer or
+  // more (e.g. a 5th cell joins, or only 1 is left) and the whole bursts at once into its parts
+  org: [2, 5] as [number, number],
+  herd: [2, 4] as [number, number],
   free: 170,
   herds: 8,
   lone: 22,

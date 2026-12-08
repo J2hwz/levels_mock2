@@ -87,6 +87,12 @@ export class InputController {
    * at most one dragMove action. A held drag follows the scroll, so the thing stays under the pointer.
    */
   flush(dtMs = 0): void {
+    // the dragged whole burst (e.g. C added a part past its size band): the sim already let go, so stop dragging
+    const held = this.down;
+    if (held?.mode === 'drag' && !this.host.state.entities[held.dragId]?.alive) {
+      held.mode = 'ignore';
+      this.pendingMove = null;
+    }
     if (this.held.size && dtMs > 0) {
       let dx = 0;
       let dy = 0;

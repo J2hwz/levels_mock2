@@ -1,13 +1,16 @@
 import HtmlButtonResponse from '@jspsych/plugin-html-button-response';
 import Instructions from '@jspsych/plugin-instructions';
+import SurveyHtmlForm from '@jspsych/plugin-survey-html-form';
 import { type JsPsych, initJsPsych } from 'jspsych';
 import type { Config } from '../config';
 import { Session } from '../log/session';
 import { GEN, type TaskKey } from './generalisation';
 import { RankingPlugin } from './RankingPlugin';
 import { SandboxPlugin } from './SandboxPlugin';
+import { CONSENT } from '../ui/consent';
+import { DEMOGRAPHICS } from '../ui/demographics';
 import { questionOrder } from '../ui/ranking';
-import { TUT, type TutorialKey, tutorialSteps } from './tutorial';
+import { TUT, type TutorialKey, checkQuiz, quizHtml, tutorialSteps } from './tutorial';
 import { download, fileName, saveBackup } from './storage';
 
 export function buildSession(cfg: Config): Session {
@@ -24,8 +27,8 @@ export function buildSession(cfg: Config): Session {
   });
 }
 
-/** rough time the practice steps take, for the estimate on the welcome page */
-const TUTORIAL_MINUTES = 3;
+/** rough time the tutorial steps and its quiz take, for the estimate on the welcome page */
+const TUTORIAL_MINUTES = 4;
 
 export function run(cfg: Config): JsPsych {
   const jsPsych = initJsPsych();
@@ -37,6 +40,21 @@ export function run(cfg: Config): JsPsych {
   // composition=no: leave out the lines about abilities that don't exist there (looking inside, parts, combining, bars)
   const comp = cfg.composition;
 
+  // consent comes first. Its time is kept until the main session exists (built after the instructions), then logged
+  let consentedAt: string | null = null;
+  const consent = {
+    type: HtmlButtonResponse,
+    stimulus: CONSENT.html,
+    choices: [CONSENT.button],
+    on_load: () => {
+      window.scrollTo(0, 0);
+      document.getElementById('consent-print')?.addEventListener('click', () => window.print());
+    },
+    on_finish: () => {
+      consentedAt = new Date().toISOString();
+    },
+  };
+
   const welcome = {
     type: HtmlButtonResponse,
     stimulus: `<div class="prose"><h1>Welcome</h1>
@@ -46,11 +64,20 @@ export function run(cfg: Config): JsPsych {
     choices: ['Begin'],
   };
 
-  // tutorial: an intro page, then one practice step per control, each in its own small practice world and log
+  // tutorial: an intro page, one practice step per control (each in its own small practice world and log), then a
+  // comprehension quiz. Any wrong answer sends the participant through the whole tutorial again, until all are right.
+  // The main session doesn't exist yet, so quiz attempts are kept here and logged into it once it is built.
+  let attempt = 0;
+  let lastPassed = false;
+  const quizAttempts: { attempt: number; answers: Record<string, unknown>; correct: boolean[]; passed: boolean }[] = [];
   const tutorialIntro = {
     type: HtmlButtonResponse,
-    stimulus: `<div class="prose"><h2>Practice</h2><p>${TUT.intro}</p></div>`,
-    choices: ['Start the practice'],
+    stimulus: () =>
+      `<div class="prose"><h2>Tutorial</h2>${attempt > 1 ? '<p><b>Let\'s go through the tutorial once more.</b></p>' : ''}<p>${TUT.intro}</p></div>`,
+    choices: ['Start the tutorial'],
+    on_start: () => {
+      attempt++;
+    },
   };
   const steps = tutorialSteps(cfg);
   const tutorialTrials = steps.map((step: TutorialKey, index: number) => {
@@ -63,12 +90,35 @@ export function run(cfg: Config): JsPsych {
       on_start: () => {
         // empty and still, with no mechanisms: nothing reveals how the real world works
         stepSession = buildSession({ ...cfg, herds: 0, lone: 0, free: 0, move: false, lock: false, catalysis: false, tutorial: step });
+        stepSession.log('tutorial_attempt', { attempt });
       },
       on_finish: () => {
         if (stepSession) tutorial.push(stepSession);
       },
     };
   });
+
+  const quiz = {
+    type: SurveyHtmlForm,
+    preamble: `<h2>${TUT.quiz.title}</h2><p>${TUT.quiz.intro}</p>`,
+    html: quizHtml(),
+    button_label: TUT.quiz.button,
+    data: { question_id: 'tutorial_quiz' },
+    on_finish: (data: { response: Record<string, unknown> }) => {
+      const { correct, passed } = checkQuiz(data.response);
+      quizAttempts.push({ attempt, answers: data.response, correct, passed });
+      lastPassed = passed;
+    },
+  };
+  const quizFeedback = {
+    type: HtmlButtonResponse,
+    stimulus: () => `<div class="prose"><p>${lastPassed ? TUT.quiz.passed : TUT.quiz.failed}</p></div>`,
+    choices: () => [lastPassed ? TUT.quiz.passedButton : TUT.quiz.failedButton],
+  };
+  const tutorialLoop = {
+    timeline: [tutorialIntro, ...tutorialTrials, quiz, quizFeedback],
+    loop_function: () => !lastPassed,
+  };
 
   const instructions = {
     type: Instructions,
@@ -87,11 +137,13 @@ export function run(cfg: Config): JsPsych {
           ? `<p>Some things carry a small bar. If a bar runs out, that thing falls apart. You can help if you like,
         but exploring is what matters most.</p>`
           : ''}
-        <p>The <b>Controls</b> box (top right of the world) lists everything you practised, in case you forget.</p>
+        <p>The <b>Controls</b> box (top right of the world) lists everything you learned in the tutorial, in case you forget.</p>
         <p>Afterwards you will be asked to describe what you found out.</p></div>`,
     ],
     on_finish: () => {
       session = buildSession(cfg);
+      session.log('consent', { form: CONSENT.id, agreed_at: consentedAt });
+      for (const q of quizAttempts) session.log('tutorial_quiz', q);
     },
   };
 
@@ -139,6 +191,22 @@ export function run(cfg: Config): JsPsych {
       }))
     : [];
 
+  // demographics: the last questions (src/ui/demographics.ts), answers logged in the main data file
+  const demographics = {
+    type: SurveyHtmlForm,
+    preamble: DEMOGRAPHICS.preamble,
+    html: DEMOGRAPHICS.html,
+    button_label: DEMOGRAPHICS.button,
+    data: { question_id: 'demographics' },
+    on_finish: (data: { response: Record<string, unknown> }) => {
+      data.response.age = Number(data.response.age);
+      if (session) {
+        session.log('demographics', data.response);
+        saveBackup(session, tasks, tutorial);
+      }
+    },
+  };
+
   const end = {
     type: HtmlButtonResponse,
     stimulus: () => `<div class="prose"><h1>Thank you!</h1>
@@ -157,6 +225,6 @@ export function run(cfg: Config): JsPsych {
     },
   };
 
-  void jsPsych.run([welcome, tutorialIntro, ...tutorialTrials, instructions, sandbox, genIntro, ...taskTrials, ...rankingTrials, end]);
+  void jsPsych.run([consent, welcome, tutorialLoop, instructions, sandbox, genIntro, ...taskTrials, ...rankingTrials, demographics, end]);
   return jsPsych;
 }
