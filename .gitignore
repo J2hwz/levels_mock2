@@ -6,3 +6,4 @@ screenshots/
 .ipynb_checkpoints/
 other_figures/
 presentation/
+.DS_Store
