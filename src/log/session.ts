@@ -78,6 +78,10 @@ export class Session {
   }
 
   private logSimEvents(evs: SimEvent[]): void {
-    for (const e of evs) this.logger.log(e.kind, this.annotate ? { ...e, ...this.annotate(e) } : e);
+    for (const e of evs) {
+      // a bump between colours without a rule (~10 a second) never does anything; a replay reproduces every one
+      if (e.kind === 'encounter' && e.rule === 'none') continue;
+      this.logger.log(e.kind, this.annotate ? { ...e, ...this.annotate(e) } : e);
+    }
   }
 }

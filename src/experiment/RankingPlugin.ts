@@ -16,7 +16,7 @@ const info = <const>{
     config: { type: ParameterType.OBJECT, default: undefined },
     /** returns the main Session (its log gets the ranking events) */
     getSession: { type: ParameterType.FUNCTION, default: undefined },
-    /** 'lock' (purple + green) or 'catalysis' (light blue + red) */
+    /** 'flash' or 'lock' (purple + green) or 'catalysis' (light blue + red) */
     question: { type: ParameterType.STRING, default: undefined },
     /** 1 or 2: where this question came in the (random) order */
     position: { type: ParameterType.INT, default: 1 },

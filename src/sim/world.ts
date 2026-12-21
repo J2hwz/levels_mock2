@@ -57,7 +57,16 @@ export interface SimConfig {
    * Missing = the chance / cross rule.
    */
   pairChance?: PairChances;
+  /**
+   * true = every bump counts: any two free-standing things that come near get a line, whatever their colours, and roll
+   * again after DYNAMICS.cooldownTicks, during which neither meets anything; spin and flash last DYNAMICS.effectTicks. Missing = legacy: only pairs
+   * with a rule meet, one roll until they move apart, and spin lasts while they stay near.
+   */
+  bumps?: boolean;
 }
+
+/** The mechanisms that roll the dice. 'flash' uses the lock & key chances: both are about the same two colours. */
+export type Rule = 'lock' | 'catalysis' | 'flash';
 
 export type ChanceMode = 'graded' | 'uniform' | 'none';
 
@@ -68,6 +77,8 @@ export type ChanceMode = 'graded' | 'uniform' | 'none';
 export interface Dynamics {
   lock: boolean;
   catalysis: boolean;
+  /** purple makes green flash, for a while and one way, like catalysis (needs `bumps`). Missing = off. */
+  flash?: boolean;
   similar: readonly boolean[];
 }
 
@@ -100,6 +111,18 @@ export const DYNAMICS = {
   catalysis: [[0, 2]] as readonly (readonly [number, number])[],
   /** chance that an encounter of catalyst and target makes the target spin (while they stay near), per level */
   catChance: [0.5, 0.9, 0.1],
+  /**
+   * flash: [causer, target]: the target flashes after a successful encounter (purple -> green). Its chances are those of
+   * lock & key (lockChance, or the drawn `pairChance.lock`), so a seed keeps its numbers whichever of the two is on.
+   */
+  flashPairs: [[1, 3]] as readonly (readonly [number, number])[],
+  /**
+   * `bumps`: after a line, neither of the two things can get another line (with each other or anything else) for this many
+   * ticks (120 = 4 s); keep above revealTicks. Longer than effectTicks: a pause between effects even if they stay near
+   */
+  cooldownTicks: 120,
+  /** `bumps`: how long a success makes the target spin or flash, in ticks (90 = 3 s), near or not */
+  effectTicks: 90,
   /** starting chance of a different-size pair from its two sizes' chances: 'mean' | 'min' | 'max' */
   crossMix: 'mean' as 'mean' | 'min' | 'max',
   /** how long every lock & key bond lasts, in ticks (360 = 12 s), at any sizes and also inside wholes (needs `cross`) */
@@ -110,7 +133,7 @@ export const DYNAMICS = {
   /**
    * Interaction range: two things of the same level are "near" when the gap between their edges is below rangeMargin.
    * Entering it rolls the dice once (also while one is being dragged). They must then move apart, gap above apartMargin,
-   * before they can roll again.
+   * before they can roll again (with `bumps`: cooldownTicks must have passed instead, and apartMargin is not used).
    */
   rangeMargin: [10, 20, 60],
   apartMargin: [20, 40, 120],
@@ -263,6 +286,11 @@ export interface Entity {
   heading: number;
   /** catalysed spin, rad/s (any level); set while a successful catalyst contact lasts, decays after */
   spin: number;
+  /** `bumps`: the ticks at which the catalysed spin and the flash end (0 = never started) */
+  spinUntil: number;
+  flashUntil: number;
+  /** `bumps`: no new line or roll with anything before this tick */
+  coolUntil: number;
 }
 
 export interface Grammar {
@@ -327,6 +355,9 @@ export interface Encounter {
 export const PAIR_KEY = 1_000_000;
 export const RULE_LOCK = 1;
 export const RULE_CAT = 2;
+export const RULE_FLASH = 4;
+/** `bumps`: the two colours have no rule, so the line always breaks */
+export const RULE_NONE = 8;
 
 export type Action =
   | { kind: 'select'; id: number | null }
@@ -349,9 +380,10 @@ export type SimEvent =
   | { kind: 'region_depleted'; index: number }
   | { kind: 'swapped'; id: number; realisation: number; removed: number[]; added: number[] }
   | { kind: 'founded'; id: number; tier: Tier; type: number; realisation: number; members: number[] }
-  /** a roll's result took effect (after the reveal): ok = they bound / the target started spinning */
+  /** a roll's result took effect (after the reveal): ok = they bound / the target started spinning or flashing.
+   * 'none' = a bump between colours without a rule (never ok) */
   /** tier: a's level, tierB: b's level (the same for a same-size pair) */
-  | { kind: 'encounter'; rule: 'lock' | 'catalysis'; tier: Tier; tierB: Tier; a: number; b: number; ok: boolean }
+  | { kind: 'encounter'; rule: Rule | 'none'; tier: Tier; tierB: Tier; a: number; b: number; ok: boolean }
   /** a participant deleted `id`; ids = every entity removed (it first, then everything inside it) */
   | { kind: 'removed'; id: number; tier: Tier; ids: number[] };
 
@@ -454,7 +486,7 @@ export function slotPos(parent: Entity, k: number, n: number): [number, number] 
 
 /**
  * A parent's children grouped into places on its ring. A pair shares one place, its two members touching: a lock &
- * key pair bound inside this parent, or (catalysis on at the members' level) a catalyst + target, matched greedily in
+ * key pair bound inside this parent, or (catalysis / flash on at the members' level) a causer + target, matched greedily in
  * child order. Everything else gets a place of its own.
  */
 export function ringUnits(s: WorldState, p: Entity): number[][] {
@@ -463,11 +495,13 @@ export function ringUnits(s: WorldState, p: Entity): number[][] {
     const b = s.entities[c].bond;
     if (b >= 0 && s.entities[b].parent === p.id) partner.set(c, b);
   }
-  if (p.tier > 0 && catalysisOn(s.config, p.tier - 1)) {
+  const cat = catalysisOn(s.config, p.tier - 1);
+  const flash = flashOn(s.config, p.tier - 1);
+  if (p.tier > 0 && (cat || flash)) {
     for (const c of p.children) {
       if (partner.has(c)) continue;
       for (const t of p.children) {
-        if (t !== c && !partner.has(t) && catalyses(s.entities[c].type, s.entities[t].type)) {
+        if (t !== c && !partner.has(t) && ((cat && catalyses(s.entities[c].type, s.entities[t].type)) || (flash && flashes(s.entities[c].type, s.entities[t].type)))) {
           partner.set(c, t);
           partner.set(t, c);
           break;
@@ -559,6 +593,51 @@ function pairWithin(s: WorldState, o: Entity): void {
   }
 }
 
+/**
+ * `bumps`: two free-standing things of any colours and sizes that are near, neither on cooldown, meet: one line, a roll if
+ * their colours have a rule, and both go on cooldown. A thing near several others meets the nearest. Parts of one whole always touch, so among them only colours with a rule roll (no
+ * line; lock & key there is pairWithin). Fixed order (by gap, then ids), so replays roll identically.
+ */
+function meetAll(s: WorldState, byTier: Entity[][], gapOf: (a: Entity, b: Entity) => number): void {
+  const { dyn } = s.config;
+  const ready = (e: Entity) => s.tick >= e.coolUntil;
+  const found: { a: Entity; b: Entity; free: boolean; gap: number; key: number }[] = [];
+  const look = (a: Entity, b: Entity, free: boolean) => {
+    if (!ready(b) || a.bond === b.id) return;
+    const gap = gapOf(a, b);
+    if (gap >= DYNAMICS.rangeMargin[Math.min(a.tier, b.tier)]) return;
+    const key = pairKey(a.id, b.id);
+    if (!s.contacts.has(key)) found.push({ a, b, free, gap, key });
+  };
+  const meet = (a: Entity, b: Entity, free: boolean, key: number) => {
+    if (!ready(a) || !ready(b)) return; // met something nearer just now
+    const enc: Encounter = { rules: 0, ok: 0, done: 0, tick: s.tick };
+    const roll = (rule: Rule, bit: number) => {
+      enc.rules |= bit;
+      if (rand(s.rng) < chanceOf(s.config, rule, a.tier, b.tier)) enc.ok |= bit;
+    };
+    if (free && dyn?.lock && a.bond < 0 && b.bond < 0 && isLockPair(a.type, b.type)) roll('lock', RULE_LOCK);
+    if (dyn?.catalysis && (catalyses(a.type, b.type) || catalyses(b.type, a.type))) roll('catalysis', RULE_CAT);
+    if (dyn?.flash && (flashes(a.type, b.type) || flashes(b.type, a.type))) roll('flash', RULE_FLASH);
+    if (enc.rules === 0) {
+      if (!free) return;
+      enc.rules = RULE_NONE;
+    }
+    a.coolUntil = b.coolUntil = s.tick + DYNAMICS.cooldownTicks;
+    s.contacts.set(key, enc);
+  };
+  const tops = s.entities.filter((e) => e.alive && e.parent < 0 && ready(e));
+  for (let i = 0; i < tops.length; i++) for (let j = i + 1; j < tops.length; j++) look(tops[i], tops[j], true);
+  for (let t = 1; t < 3; t++) {
+    for (const p of byTier[t]) {
+      const kids = p.children.map((id) => s.entities[id]).filter(ready);
+      for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) look(kids[i], kids[j], false);
+    }
+  }
+  found.sort((x, y) => x.gap - y.gap || x.key - y.key);
+  for (const f of found) meet(f.a, f.b, f.free, f.key);
+}
+
 export function descendants(s: WorldState, id: number, out: number[] = []): number[] {
   for (const c of s.entities[id].children) {
     out.push(c);
@@ -615,9 +694,9 @@ export function band(c: SimConfig, tier: Tier): readonly [number, number] {
  * 'none' = 0. Without `cross` (legacy): P_ii = d_i and P_ij = 0.
  * With drawn pair chances (`pairChance`) the pair's drawn percentage is used instead, ignoring `chance` and `cross`.
  */
-export function chanceOf(c: SimConfig, rule: 'lock' | 'catalysis', ta: number, tb: number = ta): number {
-  if (c.pairChance) return (c.pairChance[rule][pairIndex(ta, tb)] ?? 0) / 100;
-  const table = rule === 'lock' ? DYNAMICS.lockChance : DYNAMICS.catChance;
+export function chanceOf(c: SimConfig, rule: Rule, ta: number, tb: number = ta): number {
+  if (c.pairChance) return (c.pairChance[rule === 'catalysis' ? 'catalysis' : 'lock'][pairIndex(ta, tb)] ?? 0) / 100;
+  const table = rule === 'catalysis' ? DYNAMICS.catChance : DYNAMICS.lockChance;
   const mode = c.chance ?? 'graded';
   if (mode === 'none') return 0;
   const mean = table.reduce((sum, p) => sum + p, 0) / table.length;
@@ -649,6 +728,11 @@ export function lockOn(c: SimConfig, tier: number): boolean {
 /** Catalysis is switched on and has a chance above 0 at this level. */
 export function catalysisOn(c: SimConfig, tier: number): boolean {
   return c.dyn?.catalysis === true && chanceOf(c, 'catalysis', tier) > 0;
+}
+
+/** Flash is switched on and has a chance above 0 at this level. */
+function flashOn(c: SimConfig, tier: number): boolean {
+  return c.bumps === true && c.dyn?.flash === true && chanceOf(c, 'flash', tier) > 0;
 }
 
 function similarOn(c: SimConfig, tier: number): boolean {
@@ -782,6 +866,9 @@ function newEntity(s: WorldState, tier: Tier, type: number, x: number, y: number
     realisation: 0,
     heading: 0,
     spin: 0,
+    spinUntil: 0,
+    flashUntil: 0,
+    coolUntil: 0,
   };
   // stateless hash, so generation consumes no extra rng draws and laws=1 worlds are unchanged
   e.heading = hash01(s.config.seed, e.id) * 2 * Math.PI;
@@ -1175,6 +1262,10 @@ function catalyses(catalyst: number, target: number): boolean {
   return DYNAMICS.catalysis.some(([c, t]) => c === catalyst && t === target);
 }
 
+function flashes(causer: number, target: number): boolean {
+  return DYNAMICS.flashPairs.some(([c, t]) => c === causer && t === target);
+}
+
 function outsideBand(s: WorldState, e: Entity): boolean {
   const [min, unstable] = band(s.config, e.tier);
   return e.children.length < min || e.children.length >= unstable;
@@ -1313,12 +1404,19 @@ function advance(s: WorldState, events: SimEvent[]): void {
   const rangeOf = (a: Entity, b: Entity) => DYNAMICS.rangeMargin[Math.min(a.tier, b.tier)];
   const apartOf = (a: Entity, b: Entity) => DYNAMICS.apartMargin[Math.min(a.tier, b.tier)];
 
+  const bumps = s.config.bumps === true;
+
   // 0a. forget encounters that are over (the pair moved apart, or stopped being siblings), so they can roll again
   for (const [key] of s.contacts) {
     const a = ents[Math.floor(key / PAIR_KEY)];
     const b = ents[key % PAIR_KEY];
     if (!a || !b || !a.alive || !b.alive) {
       s.contacts.delete(key);
+      continue;
+    }
+    if (bumps && sameScope(a, b)) {
+      // near or not: by now both things' cooldowns are over
+      if (s.tick - s.contacts.get(key)!.tick >= DYNAMICS.cooldownTicks) s.contacts.delete(key);
       continue;
     }
     if (a.parent >= 0 && a.parent === b.parent) continue; // siblings: one roll for as long as they share a parent
@@ -1339,7 +1437,8 @@ function advance(s: WorldState, events: SimEvent[]): void {
   // one scope (two parts of the same whole, or two free things: sameScope); then different-size pairs of free-standing
   // things. Ascending id order, so replays roll identically.
   const gapOf = (a: Entity, b: Entity) => dhypot(b.x - a.x, b.y - a.y) - rad[a.id] - rad[b.id];
-  for (let t = 0; t < 3; t++) {
+  if (bumps) meetAll(s, byTier, gapOf);
+  for (let t = 0; t < 3 && !bumps; t++) {
     const lockHere = lockOn(s.config, t);
     const catHere = catalysisOn(s.config, t);
     if (!lockHere && !catHere) continue;
@@ -1368,7 +1467,7 @@ function advance(s: WorldState, events: SimEvent[]): void {
   }
   const lockX = hier && crossOn(s.config, 'lock');
   const catX = hier && crossOn(s.config, 'catalysis');
-  if (lockX || catX) {
+  if (!bumps && (lockX || catX)) {
     const tops = ents.filter((e) => on(e) && e.parent < 0);
     for (let i = 0; i < tops.length; i++) {
       const a = tops[i];
@@ -1396,7 +1495,7 @@ function advance(s: WorldState, events: SimEvent[]): void {
 
   // 0d. after the reveal, results take effect. Lock & key: if they are still near, free and unbound, they bind and
   // the partner snaps to touching (a dragged one's partner then follows the drag). Catalysis: the target spins for as
-  // long as the pair stays near. A failed roll, or one whose pair left range in time, does nothing.
+  // long as the pair stays near (with `bumps`, spin and flash last effectTicks instead, near or not). A failed roll, or one whose pair left range in time, does nothing.
   const catTouched = new Uint8Array(n);
   for (const [key, enc] of s.contacts) {
     const a = ents[Math.floor(key / PAIR_KEY)];
@@ -1424,9 +1523,23 @@ function advance(s: WorldState, events: SimEvent[]): void {
     }
     if (due && enc.rules & RULE_CAT && !(enc.done & RULE_CAT)) {
       enc.done |= RULE_CAT;
-      events.push({ kind: 'encounter', rule: 'catalysis', tier: t as Tier, tierB: b.tier, a: a.id, b: b.id, ok: (enc.ok & RULE_CAT) !== 0 && near });
+      const ok = (enc.ok & RULE_CAT) !== 0 && near;
+      if (bumps && ok) (catalyses(a.type, b.type) ? b : a).spinUntil = s.tick + DYNAMICS.effectTicks;
+      else if (bumps) enc.ok &= ~RULE_CAT;
+      events.push({ kind: 'encounter', rule: 'catalysis', tier: t as Tier, tierB: b.tier, a: a.id, b: b.id, ok });
     }
-    if (enc.done & RULE_CAT && enc.ok & RULE_CAT && near && sameScope(a, b)) {
+    if (due && enc.rules & RULE_FLASH && !(enc.done & RULE_FLASH)) {
+      enc.done |= RULE_FLASH;
+      const ok = (enc.ok & RULE_FLASH) !== 0 && near;
+      if (ok) (flashes(a.type, b.type) ? b : a).flashUntil = s.tick + DYNAMICS.effectTicks;
+      else enc.ok &= ~RULE_FLASH; // left range in time: the line breaks
+      events.push({ kind: 'encounter', rule: 'flash', tier: t as Tier, tierB: b.tier, a: a.id, b: b.id, ok });
+    }
+    if (due && enc.rules & RULE_NONE && !(enc.done & RULE_NONE)) {
+      enc.done |= RULE_NONE;
+      events.push({ kind: 'encounter', rule: 'none', tier: t as Tier, tierB: b.tier, a: a.id, b: b.id, ok: false });
+    }
+    if (!bumps && enc.done & RULE_CAT && enc.ok & RULE_CAT && near && sameScope(a, b)) {
       if (catalyses(a.type, b.type)) catTouched[b.id] = 1;
       if (catalyses(b.type, a.type)) catTouched[a.id] = 1;
     }
@@ -1682,8 +1795,10 @@ function advance(s: WorldState, events: SimEvent[]): void {
   // 6. integrate (all tiers at the same fixed rate)
   for (const e of ents) {
     if (!on(e)) continue;
-    // catalysed spin (any level): full speed while a successful catalyst contact lasts, then winding down over ~2 s
-    if (catTouched[e.id]) e.spin = Math.max(e.spin, DYNAMICS.catSpin[e.tier]);
+    // catalysed spin (any level). `bumps`: full speed for effectTicks, then it stops. Legacy: full speed while a
+    // successful catalyst contact lasts, then winding down over ~2 s
+    if (bumps) e.spin = s.tick < e.spinUntil ? DYNAMICS.catSpin[e.tier] : 0;
+    else if (catTouched[e.id]) e.spin = Math.max(e.spin, DYNAMICS.catSpin[e.tier]);
     else if (e.spin > 0) e.spin = e.spin * DYNAMICS.catDecay < DYNAMICS.catStop ? 0 : e.spin * DYNAMICS.catDecay;
     e.angle += e.spin * P.dt;
     if (held[e.id]) {
@@ -1744,6 +1859,7 @@ function advance(s: WorldState, events: SimEvent[]): void {
 
 /** Deep copy as plain JSON (used for snapshots). */
 export function snapshotWorld(s: WorldState): unknown {
+  const later = (tick: number) => (tick > s.tick ? tick : undefined);
   // deep copy: the log must not hold live references that keep changing
   return JSON.parse(JSON.stringify({
     tick: s.tick,
@@ -1751,7 +1867,8 @@ export function snapshotWorld(s: WorldState): unknown {
     nextId: s.nextId,
     drag: s.drag,
     regions: s.regions,
-    entities: s.entities.filter((e) => e.alive),
+    // effect and cooldown ends only while they still matter (undefined is left out), to keep snapshots small
+    entities: s.entities.filter((e) => e.alive).map((e) => ({ ...e, spinUntil: later(e.spinUntil), flashUntil: later(e.flashUntil), coolUntil: later(e.coolUntil) })),
     contacts: [...s.contacts].sort((a, b) => a[0] - b[0]).map(([key, e]) => ({ key, ...e })),
   }));
 }

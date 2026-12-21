@@ -1,6 +1,6 @@
 // All experiment dials + URL-param parsing.
 // ?hier=1|0&composition=yes|no&movement=random|laws&cross=0..1&skin=biology|abstract&seed=42&eps=0.05&move=1|0&wander=1&reveal=1|0
-//  &lock=1|0&catalysis=1|0&similar=0,1,2|all&org=2-5&herd=2-4&free=140&herds=7&lone=18&same=0|1&chance=graded|uniform|none&pairs=draw|rule&total=300&cap=100&short=1&debug=1
+//  &flash=1|0&catalysis=1|0&lock=1|0&similar=0,1,2|all&org=2-5&herd=2-4&free=140&herds=7&lone=18&same=0|1&chance=graded|uniform|none&pairs=draw|rule&total=300&cap=100&short=1&debug=1
 
 import { type PairChances, drawPairChances } from './sim/pairs';
 import { hash01 } from './sim/rng';
@@ -26,8 +26,12 @@ export interface Config {
   wander: number;
   /** composites show only their colour; their contents appear while hovered */
   reveal: boolean;
+  /** flash at every level (purple makes green flash; same chances as lock & key) */
+  flash: boolean;
   /** lock & key at every level (purple + green bind; chance per encounter from `chance`) */
   lock: boolean;
+  /** every bump between free-standing things shows a line, with a cooldown per pair (see SimConfig.bumps) */
+  bumps: boolean;
   /** catalysis at every level (light blue makes red spin; chance per encounter from `chance`) */
   catalysis: boolean;
   /** similarity per level [cells, organisms, herds] */
@@ -64,7 +68,7 @@ export interface Config {
   /** were these values given explicitly in the URL? (seed is random otherwise) */
   seedFromUrl: boolean;
   /** set only for a generalisation task session (empty world): which task it is */
-  task?: 'lock' | 'catalysis';
+  task?: 'flash' | 'lock' | 'catalysis';
   /** set only for a tutorial step session (empty practice world): which step it is (see src/experiment/tutorial.ts) */
   tutorial?: string;
 }
@@ -72,7 +76,7 @@ export interface Config {
 // =====================================================================================================
 // TUNE: the app's defaults. Each can be overridden for one run in the URL (see README "URL parameters").
 //   conditions .......... hier, composition, movement, chance, cross
-//   mechanisms on/off ... same, lock, catalysis (similar: see parseConfig, `levels(q.get('similar'))`)
+//   mechanisms on/off ... same, flash, catalysis, lock (similar: see parseConfig, `levels(q.get('similar'))`)
 //   chance condition ... chance: 'graded' (DYNAMICS tables) | 'uniform' (mean of each table) | 'none' (no interactions)
 //   drawn chances ...... pairs: 'draw' (six seed-drawn numbers per mechanism, replace chance and cross) | 'rule'; total, cap
 //   motion details ..... move (still world), wander (strength of movement=random)
@@ -91,8 +95,13 @@ export const DEFAULTS = {
   movement: 'random' as Movement,
   wander: 1,
   reveal: true,
-  lock: true,
+  // TUNE: purple + green: `flash` = purple makes green flash (one way, 3 s); `lock` = lock & key, they stick together.
+  // `lock=1` in the URL turns flash off unless `flash=1` is given too
+  flash: true,
+  lock: false,
+  /** light blue + red: light blue makes red spin */
   catalysis: true,
+  bumps: true,
   // TUNE: composite sizes [min, unstable): organisms hold together with 2-4 cells, herds with 2-3 organisms. Fewer or
   // more (e.g. a 5th cell joins, or only 1 is left) and the whole bursts at once into its parts
   org: [2, 5] as [number, number],
@@ -181,6 +190,7 @@ export function parseConfig(search: string, randomSeed: () => number = () => Mat
   const pairs: PairsMode = pm === 'draw' || pm === 'rule' ? pm : DEFAULTS.pairs;
   const cap = count(q.get('cap'), DEFAULTS.cap, 1, 100);
   const total = count(q.get('total'), Math.min(DEFAULTS.total, 6 * cap), 0, 6 * cap);
+  const lock = onOff(q.get('lock'), DEFAULTS.lock);
   return {
     hier: bool(q.get('hier'), DEFAULTS.hier),
     composition: comp === 'no' || comp === '0' || comp === 'false' ? false : comp === 'yes' || comp === '1' || comp === 'true' ? true : DEFAULTS.composition,
@@ -191,7 +201,9 @@ export function parseConfig(search: string, randomSeed: () => number = () => Mat
     movement: mv === 'laws' || mv === 'random' ? mv : DEFAULTS.movement,
     wander: q.get('wander') !== null && Number.isFinite(Number(q.get('wander'))) ? Math.min(5, Math.max(0, Number(q.get('wander')))) : DEFAULTS.wander,
     reveal: bool(q.get('reveal'), DEFAULTS.reveal),
-    lock: onOff(q.get('lock'), DEFAULTS.lock),
+    flash: onOff(q.get('flash'), DEFAULTS.flash && !lock),
+    lock,
+    bumps: DEFAULTS.bumps,
     catalysis: onOff(q.get('catalysis'), DEFAULTS.catalysis),
     similar: levels(q.get('similar')),
     org: band(q.get('org'), DEFAULTS.org),
@@ -216,9 +228,10 @@ export function parseConfig(search: string, randomSeed: () => number = () => Mat
 /**
  * The sim's part of a config. The sim keeps its own names: movement -> `laws`, composition -> `compose`.
  * Headers of logs recorded before the rename carry `laws` (boolean) instead of `movement`; it is honoured so they replay.
+ * Likewise a header without `bumps` / `flash` predates them, so they are off.
  */
 export function simConfigOf(c: Pick<Config, 'hier' | 'eps' | 'seed'> & Partial<Config> & { laws?: boolean }): SimConfig {
   const laws = c.movement !== undefined ? c.movement === 'laws' : (c.laws ?? true);
-  const dyn: Dynamics = { lock: c.lock ?? DEFAULTS.lock, catalysis: c.catalysis ?? DEFAULTS.catalysis, similar: c.similar ?? [false, false, false] };
-  return { hier: c.hier, eps: c.eps, seed: c.seed, move: c.move ?? true, laws, compose: c.composition ?? true, wander: c.wander ?? DEFAULTS.wander, dyn, org: c.org ?? DEFAULTS.org, herd: c.herd ?? DEFAULTS.herd, free: c.free ?? DEFAULTS.free, herds: c.herds ?? DEFAULTS.herds, lone: c.lone ?? DEFAULTS.lone, sameAttract: c.same ?? true, chance: c.chance ?? DEFAULTS.chance, cross: c.cross, pairChance: c.pairChance };
+  const dyn: Dynamics = { lock: c.lock ?? true, catalysis: c.catalysis ?? DEFAULTS.catalysis, flash: c.flash ?? false, similar: c.similar ?? [false, false, false] };
+  return { hier: c.hier, eps: c.eps, seed: c.seed, move: c.move ?? true, laws, compose: c.composition ?? true, wander: c.wander ?? DEFAULTS.wander, dyn, org: c.org ?? DEFAULTS.org, herd: c.herd ?? DEFAULTS.herd, free: c.free ?? DEFAULTS.free, herds: c.herds ?? DEFAULTS.herds, lone: c.lone ?? DEFAULTS.lone, sameAttract: c.same ?? true, chance: c.chance ?? DEFAULTS.chance, cross: c.cross, pairChance: c.pairChance, bumps: c.bumps ?? false };
 }

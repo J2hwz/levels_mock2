@@ -27,8 +27,6 @@ export const TUT = {
   skipAfterMs: 45_000,
   /** step "drag": the drag must move the thing at least this far (world units) */
   minDragUnits: 40,
-  /** step "react": the white line must have shown this long */
-  linkMs: 500,
   /** step "arrows": the hidden thing starts this far beyond the window's right edge, in the blurred margin (world units) */
   hiddenGap: 80,
   intro:
@@ -48,7 +46,7 @@ export const TUT = {
     questions: [
       { id: 'click_then_drag', text: 'To move something, do you have to click on it first, and then drag it?', answer: 'yes' },
       { id: 'arrows_zoom', text: 'Do the arrow keys zoom in and out of the world?', answer: 'no' },
-      { id: 'white_line', text: 'When two things react, does a white line link them?', answer: 'yes' },
+      { id: 'white_line', text: 'When two things bump into each other, does a white line link them?', answer: 'yes' },
       { id: 'drop_stays', text: 'If you drop one thing on top of another and let go, do they stay on top of each other?', answer: 'no' },
       { id: 'same_look', text: 'Do the things in the tutorial look the same as the real ones?', answer: 'no' },
     ] as readonly QuizQuestion[],
@@ -125,7 +123,8 @@ export function stepText(step: TutorialKey, parts: boolean): TutorialText {
       return {
         title: 'Things can react',
         text:
-          'When two things react, a <b>white line</b> links them. ' +
+          'When two things bump into each other, a <b>white line</b> links them for a moment. ' +
+          'Sometimes something then happens, and sometimes nothing does. ' +
           '<b>Drag</b> one of the two things right next to the other and watch for the line.',
       };
     case 'add':
@@ -171,8 +170,8 @@ export interface TutorialProgress {
   dragged: number;
   /** step "arrows": the hidden thing is inside the window */
   targetInView: boolean;
-  /** step "react": how long the white line has shown without a break (ms) */
-  linkMs: number;
+  /** step "react": lines that have run their course */
+  bumps: number;
   spawns: number;
   removes: number;
   /** a new whole was made (C) */
@@ -182,7 +181,7 @@ export interface TutorialProgress {
 }
 
 export function emptyProgress(): TutorialProgress {
-  return { selectedPart: false, selectedWhole: false, selectedAny: false, cleared: false, dragged: 0, targetInView: false, linkMs: 0, spawns: 0, removes: 0, founded: false, detachedPart: false };
+  return { selectedPart: false, selectedWhole: false, selectedAny: false, cleared: false, dragged: 0, targetInView: false, bumps: 0, spawns: 0, removes: 0, founded: false, detachedPart: false };
 }
 
 /** Has the step's action been done? */
@@ -195,7 +194,7 @@ export function stepDone(step: TutorialKey, p: TutorialProgress, parts: boolean)
     case 'arrows':
       return p.targetInView;
     case 'react':
-      return p.linkMs >= TUT.linkMs;
+      return p.bumps >= 1;
     case 'add':
       return p.spawns >= 1 && p.removes >= 1;
     case 'combine':

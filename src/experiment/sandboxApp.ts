@@ -13,13 +13,13 @@ import { SKINS, TUTORIAL_SKIN, hex } from '../render/skins';
 import { VIEW, eventInView, inRect, viewCounts } from '../render/view';
 import { ViewMask } from '../render/viewMask';
 import { hashWorld } from '../sim/hash';
-import { type Action, DYNAMICS, P, type Tier, chanceOf } from '../sim/world';
+import { type Action, P, type Rule, type Tier, chanceOf } from '../sim/world';
 import { ControlsLegend, InspectPanel, type InspectInfo, PhaseBanner } from '../ui/controls';
 import { h } from '../ui/dom';
 import { Notepad } from '../ui/notepad';
 import { REPORT, ReportPanel } from '../ui/report';
 import { PALETTE_SALT, type Token, parseKey, shuffledTokens, tokenKey, tokenName, tokenSvg } from '../ui/tokens';
-import { GEN, type TaskKey, isTaskSuccess } from './generalisation';
+import { GEN, type TaskKey, isTaskSuccess, taskOrder } from './generalisation';
 import { saveBackup as saveMainBackup } from './storage';
 import { TUT, type TutorialKey, emptyProgress, setupActions, stepDone, stepText } from './tutorial';
 
@@ -271,7 +271,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     session.log('phase', { from: null, to: `task_${task}`, index: 0 });
     side.style.display = '';
     side.replaceChildren(taskPanel);
-    banner.set(`Task ${GEN.order.indexOf(task) + 1} of ${GEN.order.length}`, GEN.tasks[task].prompt, false, 'Continue');
+    banner.set(`Task ${taskOrder(cfg).indexOf(task) + 1} of ${taskOrder(cfg).length}`, GEN.tasks[task].prompt, false, 'Continue');
     saveBackup(session);
   };
   // ---- tutorial step: practice things placed by logged spawn actions, the step's text on the right, Next once done
@@ -366,6 +366,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     let n = 0;
     while (acc >= TICK_MS && n < MAX_TICKS_PER_FRAME) {
       const evs = session.tick();
+      if (tutorial) progress.bumps += evs.filter((e) => e.kind === 'encounter').length; // step "react"
       if (state.tick % HASH_EVERY_TICKS === 0) {
         // once a second (sim time): what is in the window, and how many events happened in it vs elsewhere
         session.log('view_stats', { ...renderer.camera.state(), counts: viewCounts(state, layout, renderer.camera.rect()), events_in: eventsIn, events_out: eventsOut });
@@ -379,7 +380,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
         session.log('task_success', { task, tick: state.tick, tiers: success.tiers });
         taskStatus.textContent = GEN.success;
         taskStatus.classList.add('done');
-        banner.set(`Task ${GEN.order.indexOf(task) + 1} of ${GEN.order.length}`, GEN.tasks[task].prompt, true, 'Continue');
+        banner.set(`Task ${taskOrder(cfg).indexOf(task) + 1} of ${taskOrder(cfg).length}`, GEN.tasks[task].prompt, true, 'Continue');
       }
       acc -= TICK_MS;
       n++;
@@ -392,27 +393,16 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     // shrinks the stage without that, which would leave the canvas too wide and the window off-centre
     if (stage.clientWidth !== renderer.app.screen.width || stage.clientHeight !== renderer.app.screen.height) renderer.app.resize();
     layout = computeLayout(state);
-    // tutorial: the hidden thing is in the window (step "arrows"); a white line while the two things are near ("react")
-    let links: [number, number][] | undefined;
+    // tutorial: the hidden thing is in the window (step "arrows")
     if (tutorial?.step === 'arrows' && setupIds.length) {
       const e = state.entities[setupIds[0]];
       progress.targetInView = !!e?.alive && inRect(renderer.camera.rect(), e.x, e.y);
-    }
-    if (tutorial?.step === 'react' && setupIds.length >= 2) {
-      const [a, b] = setupIds;
-      const na = layout[a];
-      const nb = layout[b];
-      // the same "near" as a real encounter: edges within the smaller thing's range margin
-      const tier = Math.min(state.entities[a].tier, state.entities[b].tier);
-      const near = !!na && !!nb && Math.hypot(na.x - nb.x, na.y - nb.y) - na.r - nb.r <= DYNAMICS.rangeMargin[tier];
-      progress.linkMs = near ? progress.linkMs + dt : 0;
-      if (near) links = [[a, b]];
     }
     if (tutorial) {
       checkTutorial();
       if (!tutorialDone && performance.now() - phaseStart > TUT.skipAfterMs) tutorialSkip.style.display = '';
     }
-    renderer.draw(state, layout, { selected, hovered, debug: cfg.debug, contents: !cfg.composition ? 'never' : cfg.reveal ? 'hover' : 'always', skin, time: (performance.now() - t0) / 1000, flash: performance.now() < flash.until ? flash.id : -1, links });
+    renderer.draw(state, layout, { selected, hovered, debug: cfg.debug, contents: !cfg.composition ? 'never' : cfg.reveal ? 'hover' : 'always', skin, time: (performance.now() - t0) / 1000, flash: performance.now() < flash.until ? flash.id : -1 });
     mask.update(renderer.camera); // after draw: it has re-read the stage size
     logViewSetup();
     if (cfg.debug) inspect.update(inspectInfo());
@@ -444,19 +434,21 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
 
   // debug: the size-pair chance per encounter (chanceOf) for this world's config, fixed for the session
   const SIZES = ['cell', 'org', 'herd'];
-  const matrix = (rule: 'lock' | 'catalysis') => [0, 1, 2].map((a) => [0, 1, 2].map((b) => chanceOf(state.config, rule, a, b)));
+  // purple + green: flash, or lock & key when that is on (same chances)
+  const green: Rule = cfg.lock ? 'lock' : 'flash';
+  const matrix = (rule: Rule) => [0, 1, 2].map((a) => [0, 1, 2].map((b) => chanceOf(state.config, rule, a, b)));
   const chanceText = (() => {
-    const on = { lock: state.config.dyn?.lock === true, catalysis: state.config.dyn?.catalysis === true };
-    const head = (rule: 'lock' | 'catalysis') => `${(rule === 'lock' ? 'lock & key' : 'catalysis') + (on[rule] ? '' : ' (off)')}`.padEnd(18) + SIZES.map((x) => x.padStart(6)).join('');
-    const row = (rule: 'lock' | 'catalysis', a: number) => SIZES[a].padEnd(18) + matrix(rule)[a].map((p) => p.toFixed(2).padStart(6)).join('');
-    const lines = [`${head('lock')}    ${head('catalysis')}`];
-    for (const a of [0, 1, 2]) lines.push(`${row('lock', a)}    ${row('catalysis', a)}`);
+    const on = { flash: state.config.dyn?.flash === true, lock: state.config.dyn?.lock === true, catalysis: state.config.dyn?.catalysis === true };
+    const head = (rule: Rule) => `${(rule === 'lock' ? 'lock & key' : rule) + (on[rule] ? '' : ' (off)')}`.padEnd(18) + SIZES.map((x) => x.padStart(6)).join('');
+    const row = (rule: Rule, a: number) => SIZES[a].padEnd(18) + matrix(rule)[a].map((p) => p.toFixed(2).padStart(6)).join('');
+    const lines = [`${head(green)}    ${head('catalysis')}`];
+    for (const a of [0, 1, 2]) lines.push(`${row(green, a)}    ${row('catalysis', a)}`);
     const how = cfg.pairChance ? `pairs=draw total=${cfg.total} cap=${cfg.cap}` : `chance=${cfg.chance}, cross w=${cfg.cross.toFixed(3)}`;
     return `chance per encounter (${how})\n${lines.join('\n')}\n`;
   })();
   if (cfg.debug) {
     console.log(chanceText);
-    console.table(Object.fromEntries(['lock', 'catalysis'].flatMap((rule) => [0, 1, 2].map((a) => [`${rule} ${SIZES[a]}`, Object.fromEntries(SIZES.map((x, b) => [x, +matrix(rule as 'lock' | 'catalysis')[a][b].toFixed(3)]))]))));
+    console.table(Object.fromEntries([green, 'catalysis'].flatMap((rule) => [0, 1, 2].map((a) => [`${rule} ${SIZES[a]}`, Object.fromEntries(SIZES.map((x, b) => [x, +matrix(rule as Rule)[a][b].toFixed(3)]))]))));
   }
 
   const inspectInfo = (): InspectInfo | null => {

@@ -222,7 +222,7 @@ for (const hier of [1, 0]) {
 // across sizes (cross=1: only different-size pairs interact): a purple cell dragged onto a green organism binds,
 // then lets go after DYNAMICS.bondTicks (12 s)
 {
-  const page = await openSandbox('?seed=42&debug=1&short=1&reveal=0&cross=1&move=0');
+  const page = await openSandbox('?seed=42&debug=1&short=1&reveal=0&cross=1&move=0&lock=1');
   await page.waitForTimeout(500);
   // a free green organism and the free purple cell nearest to it, both in view
   const ids = await page.evaluate(() => {
@@ -272,9 +272,64 @@ for (const hier of [1, 0]) {
   await page.close();
 }
 
+// bumps, flash and the cells' handles: an empty, still world where every rule succeeds, things dropped in from the strip
+{
+  const page = await openSandbox('?seed=42&debug=1&short=1&composition=no&herds=0&lone=0&free=0&move=0&total=600&cap=100');
+  const canvas = page.locator('canvas.world-canvas');
+  const box = await canvas.boundingBox();
+  const drop = async (token, x, y) => page.locator(`#add-strip .pick[data-token="${token}"]`).dragTo(canvas, { targetPosition: { x, y } });
+  const [bx, by] = [box.width * 0.3, box.height * 0.5];
+  // three pairs of each colour combination that matters: cells, organisms, and a herd with an organism
+  await drop('0:1', bx, by); // purple + green cells: green flashes
+  await drop('0:3', bx + 22, by);
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${OUT}/mech_flash_line.png` });
+  await drop('0:1', bx, by + 70); // same colour: a line, no effect
+  await drop('0:1', bx + 22, by + 70);
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${OUT}/mech_same_colour_line.png` });
+  await drop('1:1', bx + 110, by + 60); // organisms
+  await drop('1:3', bx + 168, by + 60);
+  await drop('2:3', bx + 330, by + 60); // purple organism beside a green herd
+  await drop('1:1', bx + 330, by + 165);
+  await drop('0:0', bx + 90, by - 40); // light blue + red cells: red spins
+  await drop('0:2', bx + 112, by - 40);
+  const state = () => page.evaluate(() => {
+    const s = window.__sandbox.state;
+    return s.entities.filter((e) => e.alive && e.parent < 0).map((e) => `${e.tier}:${e.type}${e.spin > 0 ? ' spins' : ''}${e.flashUntil > s.tick ? ' flashes' : ''}`).join(', ');
+  });
+  // flashes pulse at 2 Hz: a few shots a fraction of a second apart catch both the bright and the dark part
+  for (let i = 0; i < 4; i++) {
+    await page.waitForTimeout(i ? 130 : 700);
+    await page.screenshot({ path: `${OUT}/mech_flash_${i}.png` });
+  }
+  console.log('all-100% world:', await state());
+  await page.close();
+}
+
+// a flash while hovered over (composition=yes, so its parts show): the whole must still flash clearly. The flash is set
+// by hand here (screenshots only, this world is never saved)
+{
+  const page = await openSandbox('?seed=42&debug=1&short=1&composition=yes&free=0&move=0');
+  for (const [name, tier] of [['organism', 1], ['herd', 2]]) {
+    const id = await page.evaluate((t) => {
+      const sb = window.__sandbox;
+      const e = sb.state.entities.find((x) => x.alive && x.parent < 0 && x.tier === t && x.type === 3);
+      Object.assign(sb.camera, { x: e.x, y: e.y });
+      return e.id;
+    }, tier);
+    await page.waitForTimeout(200);
+    const [hx, hy] = await screenPos(page, id);
+    await page.mouse.move(hx, hy);
+    await page.evaluate((i) => { const s = window.__sandbox.state; s.entities[i].flashUntil = s.tick + 90; }, id);
+    for (let i = 0; i < 5; i++) await page.screenshot({ path: `${OUT}/mech_flash_hover_${name}_${i}.png`, clip: { x: hx - 110, y: hy - 110, width: 220, height: 220 } });
+  }
+  await page.close();
+}
+
 // mechanisms (lock & key: purple + green; catalysis: light blue makes red spin; every level, by chance), contents always shown
 {
-  const page = await openSandbox('?seed=42&debug=1&short=1&reveal=0&cross=0&move=0');
+  const page = await openSandbox('?seed=42&debug=1&short=1&reveal=0&cross=0&move=0&lock=1&total=600&cap=100');
   await page.waitForTimeout(3000);
   await page.screenshot({ path: `${OUT}/hier1_dynamics.png` });
 
@@ -405,7 +460,8 @@ for (const hier of [1, 0]) {
     await page.mouse.move(fx, fy);
     await page.waitForTimeout(150);
     await page.screenshot({ path: `${OUT}/mech_catalysis_roll.png` });
-    await page.waitForTimeout(700);
+    // on the way they may have met something else: then it takes up to the 4 s cooldown
+    await page.waitForFunction((t) => window.__sandbox.state.entities[t].spin > 0, orgs.tgt, { timeout: 6000 }).catch(() => {});
     const during = (await ent(orgs.tgt)).spin;
     const dbg = await page.evaluate(({ c, t }) => {
       const s = window.__sandbox.state;
@@ -704,7 +760,7 @@ for (const hier of [1, 0]) {
     if (ok) await page.locator('#phase-continue').click();
     else await page.locator('#phase-skip').click();
   };
-  await doTask('lock', '0:1', '0:3', 10, 'runthrough_5_task_lock.png'); // purple + green cells (zoom 0.85: ~12 world units apart)
+  await doTask('flash', '0:1', '0:3', 16, 'runthrough_5_task_flash.png'); // purple + green cells (zoom 0.85: ~12 world units apart)
   await doTask('catalysis', '1:0', '1:2', 53, 'runthrough_6_task_catalysis.png'); // light blue + red organisms
 
   // ranking questions (after the tasks): drag every pair from the pool into a place; Next must stay locked until all six

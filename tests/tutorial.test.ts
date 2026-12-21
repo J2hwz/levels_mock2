@@ -42,8 +42,8 @@ describe('tutorial done-checks', () => {
     expect(done('drag', { dragged: TUT.minDragUnits - 1 })).toBe(false);
     expect(done('drag', { dragged: TUT.minDragUnits })).toBe(true);
     expect(done('arrows', { targetInView: true })).toBe(true);
-    expect(done('react', { linkMs: TUT.linkMs - 1 })).toBe(false);
-    expect(done('react', { linkMs: TUT.linkMs })).toBe(true);
+    expect(done('react', {})).toBe(false);
+    expect(done('react', { bumps: 1 })).toBe(true);
     expect(done('add', { spawns: 1 })).toBe(false);
     expect(done('add', { spawns: 1, removes: 1 })).toBe(true);
     expect(done('combine', { founded: true })).toBe(true);
@@ -96,10 +96,19 @@ describe('tutorial quiz', () => {
     expect(checkQuiz(missing).passed).toBe(false);
   });
 
+  it('step "react": two tutorial things meeting get a line that never does anything (all mechanisms off)', () => {
+    const s = testSession('?seed=3&herds=0&lone=0&free=0&move=0&flash=0&lock=0&catalysis=0');
+    s.act({ kind: 'spawn', tier: 1, type: 1, x: 1000, y: 800 });
+    s.act({ kind: 'spawn', tier: 1, type: 3, x: 1075, y: 800 });
+    const evs = Array.from({ length: 30 }, () => s.tick()).flat();
+    expect(evs.filter((e) => e.kind === 'encounter')).toMatchObject([{ rule: 'none', ok: false }]);
+    expect(s.state.entities.every((e) => e.spin === 0 && e.flashUntil === 0 && e.bond < 0)).toBe(true);
+  });
+
   // the "Moving things" step and quiz question 4 say this: things dropped on top of each other are pushed apart
   it('in a tutorial world, a thing dropped onto another is pushed off it', () => {
     for (const [ta, tb, q] of [[0, 0, ''], [1, 1, ''], [1, 0, ''], [0, 0, '&hier=0'], [1, 1, '&composition=no']] as const) {
-      const s = testSession(`?seed=3&herds=0&lone=0&free=0&move=0&lock=0&catalysis=0${q}`);
+      const s = testSession(`?seed=3&herds=0&lone=0&free=0&move=0&flash=0&lock=0&catalysis=0${q}`);
       const top = () => s.state.entities.filter((e) => e.alive && e.parent < 0).map((e) => e.id);
       const before = new Set(top());
       s.act({ kind: 'spawn', tier: ta, type: 0, x: 1000, y: 800 });

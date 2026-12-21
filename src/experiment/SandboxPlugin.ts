@@ -12,7 +12,7 @@ const info = <const>{
     config: { type: ParameterType.OBJECT, default: undefined },
     /** returns the Session that owns the world + log (created by the timeline so the end screen can download it) */
     getSession: { type: ParameterType.FUNCTION, default: undefined },
-    /** set for a generalisation task ('lock' | 'catalysis'): an empty world with a palette, see generalisation.ts */
+    /** set for a generalisation task ('flash' | 'lock' | 'catalysis'): an empty world with a palette, see generalisation.ts */
     task: { type: ParameterType.STRING, default: null },
     /** set for a tutorial step ({step, index, count}): a small practice world, see tutorial.ts */
     tutorial: { type: ParameterType.OBJECT, default: null },

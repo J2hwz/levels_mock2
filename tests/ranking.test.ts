@@ -25,7 +25,9 @@ describe('ranking questions', () => {
     const firsts = new Set<string>();
     for (let seed = 0; seed < 50; seed++) {
       const q = questionOrder(seed);
-      expect([...q].sort()).toEqual(['catalysis', 'lock']);
+      expect([...q].sort()).toEqual(['catalysis', 'flash']);
+      // lock & key on: its question takes the flash question's place, in the same order
+      expect(questionOrder(seed, true)).toEqual(q.map((x) => (x === 'flash' ? 'lock' : x)));
       firsts.add(q[0]);
     }
     expect(firsts.size).toBe(2);
@@ -55,6 +57,8 @@ describe('ranking questions', () => {
       const t = `${q.title} ${q.question}`.toLowerCase();
       for (const word of ['cell', 'organism', 'herd', 'membrane', 'haze', 'level']) expect(t).not.toContain(word);
     }
+    expect(RANKING.questions.flash.question).toContain('start flashing');
+    expect(rankingItems('flash').every((i) => i.colours.join() === DYNAMICS.flashPairs[0].join())).toBe(true); // purple + green
     expect(RANKING.questions.lock.question).toContain('stick together');
     expect(RANKING.questions.catalysis.question).toContain('start spinning');
   });

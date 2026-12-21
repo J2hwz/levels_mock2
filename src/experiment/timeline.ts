@@ -4,7 +4,7 @@ import SurveyHtmlForm from '@jspsych/plugin-survey-html-form';
 import { type JsPsych, initJsPsych } from 'jspsych';
 import type { Config } from '../config';
 import { Session } from '../log/session';
-import { GEN, type TaskKey } from './generalisation';
+import { GEN, type TaskKey, taskOrder } from './generalisation';
 import { RankingPlugin } from './RankingPlugin';
 import { SandboxPlugin } from './SandboxPlugin';
 import { CONSENT } from '../ui/consent';
@@ -33,7 +33,7 @@ const TUTORIAL_MINUTES = 4;
 export function run(cfg: Config): JsPsych {
   const jsPsych = initJsPsych();
   let session: Session | null = null;
-  // one session (empty world + log) per generalisation task, in GEN.order, and per tutorial step
+  // one session (empty world + log) per generalisation task, in taskOrder, and per tutorial step
   const tasks: Session[] = [];
   const tutorial: Session[] = [];
   const minutes = Math.round(cfg.exploreMs / 6000) / 10;
@@ -60,7 +60,7 @@ export function run(cfg: Config): JsPsych {
     stimulus: `<div class="prose"><h1>Welcome</h1>
       <p>In this study you will explore a small world full of made-up living things.
       Nothing in it comes from Earth, so there is nothing you are expected to already know.</p>
-      <p>This is a test version. It takes about ${Math.ceil(minutes) + 5 + TUTORIAL_MINUTES + Math.ceil((GEN.order.length * GEN.durationMs) / 60000)} minutes.</p></div>`,
+      <p>This is a test version. It takes about ${Math.ceil(minutes) + 5 + TUTORIAL_MINUTES + Math.ceil((taskOrder(cfg).length * GEN.durationMs) / 60000)} minutes.</p></div>`,
     choices: ['Begin'],
   };
 
@@ -89,7 +89,7 @@ export function run(cfg: Config): JsPsych {
       getSession: () => stepSession,
       on_start: () => {
         // empty and still, with no mechanisms: nothing reveals how the real world works
-        stepSession = buildSession({ ...cfg, herds: 0, lone: 0, free: 0, move: false, lock: false, catalysis: false, tutorial: step });
+        stepSession = buildSession({ ...cfg, herds: 0, lone: 0, free: 0, move: false, flash: false, lock: false, catalysis: false, tutorial: step });
         stepSession.log('tutorial_attempt', { attempt });
       },
       on_finish: () => {
@@ -159,7 +159,7 @@ export function run(cfg: Config): JsPsych {
     stimulus: `<div class="prose"><h2>Two short tasks</h2><p>${GEN.intro}</p></div>`,
     choices: ['Start'],
   };
-  const taskTrials = GEN.order.map((key: TaskKey) => {
+  const taskTrials = taskOrder(cfg).map((key: TaskKey) => {
     let taskSession: Session | null = null;
     return {
       type: SandboxPlugin,
@@ -179,7 +179,7 @@ export function run(cfg: Config): JsPsych {
   // ranking questions: after the tasks, because they show which colours interact. Both questions, in a random order
   // from the seed; skipped in the flat world (only one size, nothing to rank)
   const rankingTrials = cfg.hier
-    ? questionOrder(cfg.seed).map((question, i) => ({
+    ? questionOrder(cfg.seed, cfg.lock).map((question, i) => ({
         type: RankingPlugin,
         config: cfg,
         question,

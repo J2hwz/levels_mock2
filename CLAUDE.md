@@ -15,8 +15,8 @@ group what they saw and write rules about it. The study asks whether, and how, p
 Phases (a practice tutorial of one trial per step, then Explore + Report in one jsPsych trial, then one trial per
 generalisation task):
 0. **Tutorial** (participants see "Tutorial"): one small practice world per control (select, drag, arrow keys, "things can react", add & remove, combine,
-   pull apart; the last two only with composition=yes), Next once done. Everything white / grey, lock & key and
-   catalysis off, the "react" white line is drawn by the app. Settings and text in `TUT` in `src/experiment/tutorial.ts`;
+   pull apart; the last two only with composition=yes), Next once done. Everything white / grey, all
+   mechanisms off, so the "react" step's white bump line always breaks. Settings and text in `TUT` in `src/experiment/tutorial.ts`;
    each step is its own `Session`, in the data file as `tutorial: [stepLog, …]`. It ends with a 5-question yes/no
    comprehension quiz (`TUT.quiz`); any wrong answer repeats the whole tutorial until all are right (`tutorial_quiz`
    events in the main log, `tutorial_attempt` in each step log).
@@ -28,12 +28,12 @@ generalisation task):
    organise it" question. The text is in `REPORT` in `src/ui/report.ts`. During the report the world is hidden and stopped; the questions fill most of the screen and the notepad is shown open in a narrow column on the right (the instructions warn about this). A notepad is available throughout. Avoid priming:
    never name levels or reveal mechanisms in participant-facing text.
 3. **Generalisation:** two 1-minute tasks in a fresh empty world (same seed). Participants drop elements in from a picture
-   palette and try to make an effect happen: "make two things stick together" (success = any lock & key, any sizes) and "make
+   palette and try to make an effect happen: "make something start flashing" (success = any flash, any sizes; with `lock=1` "make two things stick together") and "make
    something start spinning" (success = any catalysis, any sizes). Settings and text are in `GEN` in
    `src/experiment/generalisation.ts`. Each task is its own `Session`. The data file is the main log plus
    `generalisation: [taskLog, taskLog]`, and every log replays on its own.
-4. **Ranking questions:** after the tasks (they reveal which colours interact), one per colour pair (purple + green "stick
-   together", light blue + red "start spinning"), in a seeded random order: drag the six size pairs into places from most
+4. **Ranking questions:** after the tasks (they reveal which colours interact), one per colour pair (purple + green "start
+   flashing", or "stick together" with `lock=1`; light blue + red "start spinning"), in a seeded random order: drag the six size pairs into places from most
    to least likely. Text in `RANKING` in `src/ui/ranking.ts`; logged in the main log (`ranking_order`, `ranking`,
    `ranking_final`). Skipped when hier=0.
 
@@ -60,17 +60,20 @@ Keep conditions comparable: a change meant for one condition must not silently a
 - **Composition** (what makes up what) is set in `COMPOSITION` in `src/sim/world.ts`. The default is `'same'`: a colour is made only
   of its own colour. Size bands (`org`, `herd`, default organisms 2–4 cells, herds 2–3 organisms) make composites burst at once outside
   `[min, unstable)`. Cells have radius `P.cellR` (10.5); organism / herd sizes come from `ringRadius()`.
-- **Mechanisms** (`DYNAMICS`, `PAIR_RULES`). Lock & key and catalysis act between any two sizes with the size-pair
+- **Mechanisms** (`DYNAMICS`, `PAIR_RULES`). Flash, lock & key and catalysis act between any two sizes with the size-pair
   chance `chanceOf` (README "Size-pair chances"); different sizes only between free-standing things. Similarity and laws
   act within a level only:
-  - **lock & key:** purple + green bind;
-  - **catalysis:** light blue makes red spin;
+  - **flash** (default): purple makes green flash for 3 s, with lock & key's chances;
+  - **catalysis** (default): light blue makes red spin for 3 s;
+  - **lock & key** (off; `lock=1` replaces flash): purple + green bind;
   - **similarity** (optional);
   - **laws:** seed-drawn attract/repel matrices.
 - **Every lock & key bond lets go after `bondTicks` (12 s)** when `cross` is set; logs without `cross` keep permanent bonds.
-- **Lock & key and catalysis fire by chance, once per encounter.** An encounter starts when two things come within
-  `rangeMargin`, and they must move beyond `apartMargin` before they can roll again. A link line shows the roll for
-  `revealTicks`, then it stays (bound), fades (spin) or breaks (failed).
+- **Every bump shows a white line** (`bumps`, always on in the app): any two free-standing things that come within
+  `rangeMargin`, whatever their colours. Colours with a rule roll by chance; the rest always fail. After a line
+  neither thing can get another, with anything, for `cooldownTicks` (4 s); near several things, the nearest counts. The line shows for `revealTicks`, then stays (bound), fades (spin, flash) or
+  breaks (failed). Spin and flash last `effectTicks` (3 s), near or not. Logs without `bumps` keep the old rule (only pairs
+  with a rule, one roll until they move beyond `apartMargin`, spin while near).
 - **Viewing window:** participants see a fixed-size window (`VIEW` in `src/render/view.ts`: 940 × 624 world units at 0.85 px
   per unit, about 800 × 530 px). The surround is blurred (`VIEW.peek`) and look-only, the arrow keys scroll, and there is no zoom. It is
   render/UI state, not world state. It is logged as `view`, `view_setup`, `view_key` and `view_stats`, plus `inView` on

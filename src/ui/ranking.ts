@@ -11,7 +11,7 @@ import { DYNAMICS } from '../sim/world';
 import { h } from './dom';
 import { type TokenLook, tokenSvg } from './tokens';
 
-export type RankingQuestion = 'lock' | 'catalysis';
+export type RankingQuestion = 'flash' | 'lock' | 'catalysis';
 export type PairKey = (typeof PAIR_ORDER)[number];
 
 // =====================================================================================================
@@ -20,6 +20,12 @@ export type PairKey = (typeof PAIR_ORDER)[number];
 export const RANKING = {
   bannerTitle: 'Last questions',
   questions: {
+    flash: {
+      title: 'Starting to flash',
+      question:
+        'When these two meet, how likely is one of them to <b>start flashing</b>? Drag them into order: ' +
+        '<b>most likely</b> at the top, <b>least likely</b> at the bottom.',
+    },
     lock: {
       title: 'Sticking together',
       question:
@@ -39,8 +45,8 @@ export const RANKING = {
   next: 'Next',
 };
 
-/** Salts for the seeded orders: which question comes first, and each question's pool order. */
-export const RANKING_SALT = { order: 11, lock: 12, catalysis: 13 } as const;
+/** Salts for the seeded orders: which question comes first, and each question's pool order ('flash' stands in for 'lock'). */
+export const RANKING_SALT = { order: 11, flash: 12, lock: 12, catalysis: 13 } as const;
 
 export interface RankingItem {
   pair: PairKey;
@@ -50,9 +56,9 @@ export interface RankingItem {
   colours: [number, number];
 }
 
-/** The two colours a question is about: the lock & key pair, or catalyst and target. */
+/** The two colours a question is about: the flash pair, the lock & key pair, or catalyst and target. */
 export function questionColours(q: RankingQuestion): [number, number] {
-  const [a, b] = q === 'lock' ? DYNAMICS.lockPairs[0] : DYNAMICS.catalysis[0];
+  const [a, b] = q === 'flash' ? DYNAMICS.flashPairs[0] : q === 'lock' ? DYNAMICS.lockPairs[0] : DYNAMICS.catalysis[0];
   return [a, b];
 }
 
@@ -74,9 +80,9 @@ export function seededShuffle<T>(items: readonly T[], seed: number, salt: number
   return out;
 }
 
-/** Which question comes first, drawn from the seed. */
-export function questionOrder(seed: number): RankingQuestion[] {
-  return seededShuffle<RankingQuestion>(['lock', 'catalysis'], seed, RANKING_SALT.order);
+/** Which question comes first, drawn from the seed. `sticks`: lock & key is on, so purple + green stick instead of flash. */
+export function questionOrder(seed: number, sticks = false): RankingQuestion[] {
+  return seededShuffle<RankingQuestion>([sticks ? 'lock' : 'flash', 'catalysis'], seed, RANKING_SALT.order);
 }
 
 export type RankingEvent =

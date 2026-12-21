@@ -34,7 +34,7 @@ download to the participant's own computer; nothing is sent anywhere.
 | param   | values                    | default    | meaning |
 |---------|---------------------------|------------|---------|
 | `hier`  | `1` \| `0`                | `1`        | hierarchy condition (cells/organisms/herds) vs flat (cells only) |
-| `composition` | `yes` \| `no`     | `yes`      | **condition.** `yes`: organisms and herds show what they are made of on hover, and participants can combine, join and pull things apart; composites burst at once outside their size band. `no`: the same world (same seed, same parts behind the scenes), but parts are never shown or usable: hovering shows only the colour, clicks select only whole things, C, drop-to-join and pulling parts out do nothing, nothing bursts or falls apart, no health bars, the add strip offers every element at every size (they arrive whole) instead of cells only, and the instructions and Controls box leave out those abilities. Lock & key and catalysis still work between whole things |
+| `composition` | `yes` \| `no`     | `yes`      | **condition.** `yes`: organisms and herds show what they are made of on hover, and participants can combine, join and pull things apart; composites burst at once outside their size band. `no`: the same world (same seed, same parts behind the scenes), but parts are never shown or usable: hovering shows only the colour, clicks select only whole things, C, drop-to-join and pulling parts out do nothing, nothing bursts or falls apart, no health bars, the add strip offers every element at every size (they arrive whole) instead of cells only, and the instructions and Controls box leave out those abilities. Flash, catalysis and lock & key still work between whole things |
 | `skin`  | `biology` \| `abstract`   | `biology`  | rendering only; the simulation is identical |
 | `seed`  | integer                   | random     | world seed (the random default is logged in the header) |
 | `eps`   | 0..1                      | `0.05`     | cross-unit leakage |
@@ -42,7 +42,8 @@ download to the participant's own computer; nothing is sent anywhere.
 | `movement` | `random` \| `laws`   | `random`   | **condition.** `random`: no laws. The interaction matrices, swimming and turning are zeroed. Every free-standing cell, organism and herd does a persistent random walk instead: it heads in a random direction that drifts (~3 s persistence) and bounces off walls, the same for every type. Contact, springs, downward causation and `lock`/`catalysis`/`similar` still apply. `laws`: seed-drawn laws decide how each type moves (attraction/repulsion matrices, swimming, turning). The starting world is identical in both for the same seed. In code and in the sim this is `SimConfig.laws` (`movement=laws` ⇔ `laws: true`) |
 | `wander`| 0..5                      | `1`        | `movement=random` only: strength of the random walk. `0` = jiggle on the spot. At `1`, organisms from different units meet ~13 times per 2 min (with laws: ~17) |
 | `reveal`| `1` \| `0`                | `1`        | `1`: organisms and herds show only their colour until hovered. `0`: contents always visible |
-| `lock`  | `1` \| `0`                | `1`        | lock & key at every level (purple + green bind; same-size chance per encounter 90 % cells / 50 % organisms / 10 % herds; different sizes: see "Size-pair chances"). Every bond lets go after 12 s (`DYNAMICS.bondTicks`) |
+| `flash` | `1` \| `0`                | `1` (`0` with `lock=1`) | purple makes green **flash** for 3 s, at every level. Same chances as lock & key, so a seed keeps its numbers |
+| `lock`  | `1` \| `0`                | `0`        | lock & key at every level (purple + green bind; same-size chance per encounter 90 % cells / 50 % organisms / 10 % herds; different sizes: see "Size-pair chances"). Every bond lets go after 12 s (`DYNAMICS.bondTicks`) |
 | `catalysis` | `1` \| `0`            | `1`        | catalysis at every level (light blue makes red spin; same-size chance per encounter 50 % cells / 90 % organisms / 10 % herds; different sizes: see "Size-pair chances") |
 | `similar` | levels                  | none       | similarity ("birds of a feather") at these levels |
 | `org`   | `min-unstable`            | `2-5`      | membrane size band: holds together with 2–4 cells, bursts at once with 1 or 5+ |
@@ -51,19 +52,20 @@ download to the participant's own computer; nothing is sent anywhere.
 | `herds` | 0..12                     | `8`        | number of herds (hazes) at the start |
 | `lone`  | 0..40                     | `22`       | number of lone organisms (membranes) at the start |
 | `same`  | `0` \| `1`                | `0`        | `0`: same-colour cells never attract each other through the laws (same-colour repulsion and all other laws stay). `1`: the seed decides, as before |
-| `chance` | `graded` \| `uniform` \| `none` | `graded` | how likely lock & key and catalysis are per encounter. **condition (skew).** `graded`: the per-level tables `DYNAMICS.lockChance` / `catChance` (lock 90 / 50 / 10 %, catalysis 50 / 90 / 10 % for cells / organisms / herds). `uniform`: the mean of each table for every size and size pair (both 50 %). The chance of each size pair then follows `cross` (see "Size-pair chances"). `none`: 0 everywhere, no interactions at all, so composition is the only mechanism (also no pre-binding pull or bound-cell push). Laws and similarity are separate switches. Only used with `pairs=rule` |
+| `chance` | `graded` \| `uniform` \| `none` | `graded` | how likely flash / lock & key and catalysis are per encounter. **condition (skew).** `graded`: the per-level tables `DYNAMICS.lockChance` / `catChance` (lock 90 / 50 / 10 %, catalysis 50 / 90 / 10 % for cells / organisms / herds). `uniform`: the mean of each table for every size and size pair (both 50 %). The chance of each size pair then follows `cross` (see "Size-pair chances"). `none`: 0 everywhere, no interactions at all (bumps still show a line, which always breaks), so composition is the only mechanism (also no pre-binding pull or bound-cell push). Laws and similarity are separate switches. Only used with `pairs=rule` |
 | `cross` | 0..1                      | drawn from the seed | **condition (who interacts), w.** 0 = only same-size pairs interact (cell–cell, organism–organism, herd–herd); ½ = every size pair at its full chance; 1 = only different-size pairs (cell–organism, cell–herd, organism–herd). Without `cross=` each participant gets w drawn uniformly in [0, 1) from their seed (`crossFromSeed` in `src/config.ts`; `DEFAULTS.cross` can fix it for everyone). Recorded in the header as `cross`. See "Size-pair chances". The chances use it only with `pairs=rule` |
-| `pairs` | `draw` \| `rule`        | `draw`     | **how size-pair chances are set.** `draw`: for lock & key and for catalysis separately, six numbers adding up to `total` are drawn from the seed and dealt to the six size pairs (see "Drawn size-pair chances"); they **replace** `chance` and `cross` for the chances. `rule`: the `chance` / `cross` rule ("Size-pair chances"). Recorded in the header as `pairChance` |
+| `pairs` | `draw` \| `rule`        | `draw`     | **how size-pair chances are set.** `draw`: for purple + green (flash, or lock & key) and for catalysis separately, six numbers adding up to `total` are drawn from the seed and dealt to the six size pairs (see "Drawn size-pair chances"); they **replace** `chance` and `cross` for the chances. `rule`: the `chance` / `cross` rule ("Size-pair chances"). Recorded in the header as `pairChance` |
 | `total` | 0..6·`cap`                | `300`      | `pairs=draw`: what the six chances (in %) add up to; the mean chance per pair is `total` / 6 (300 → 50 %) |
 | `cap`   | 1..100                    | `100`      | `pairs=draw`: the largest allowed chance L for one pair, in %. `total` is lowered to at most 6 × `cap` |
 | `short` | `1`                       | off        | Explore phase lasts 60 s instead of 6 min |
-| `debug` | `1`                       | off        | HUD (the size-pair chance per encounter for lock & key and catalysis, also printed to the browser console; tick, hash, fps), entity labels, `S` = swap realisation, "skip ▸" phase button, `window.__sandbox` test hook |
+| `debug` | `1`                       | off        | HUD (the size-pair chance per encounter for flash (or lock & key) and catalysis, also printed to the browser console; tick, hash, fps), entity labels, `S` = swap realisation, "skip ▸" phase button, `window.__sandbox` test hook |
 
 All parsed in `src/config.ts` and echoed into the session header.
 
 ## Size-pair chances
 
-Lock & key and catalysis can happen between any two sizes. With `pairs=rule`, the chance that one encounter between a size-*i* and a
+Flash, lock & key and catalysis can happen between any two sizes. **Flash always uses the lock & key chances**
+(`lockChance`, `pairChance.lock`), so everything said below about lock & key's chances holds for flash. With `pairs=rule`, the chance that one encounter between a size-*i* and a
 size-*j* thing fires is a 3 × 3 table built from two conditions, skew (`chance`) and who interacts (`cross` = w). An
 interactive version with sliders is at https://claude.ai/artifact/A2KuEiTpp9duhL6t6CSk7k. The code is `chanceOf` in
 `src/sim/world.ts`.
@@ -90,8 +92,8 @@ interactive version with sliders is at https://claude.ai/artifact/A2KuEiTpp9duhL
   - It breaks when either joins or combines into something.
 - **Timed bonds:** every lock & key bond, at any sizes and also inside wholes, lets go after `DYNAMICS.bondTicks` (360
   ticks = 12 s).
-  - A free pair rolls again only after moving apart.
-  - Two parts of the same whole roll only once while they share it.
+  - After that a pair still near can roll again (if neither is on cooldown, see "Bumps").
+  - In logs without `bumps`, a free pair rolls again only after moving apart, and two parts of a whole only once.
 - **With `pairs=draw` (the default)** this rule is replaced by the drawn tables (see "Drawn size-pair chances"); use
   `pairs=rule` to get it.
 - **Logs recorded before `cross` existed** have none in their header. They replay with the old behaviour: same size
@@ -118,7 +120,8 @@ code is `src/sim/pairs.ts`; `chanceOf` returns the drawn number / 100 and ignore
   world's random stream is unaffected.
 - The six numbers are stored in the header as `pairChance: { lock: [...], catalysis: [...] }` (whole percentages in the
   order above), and replay uses exactly those.
-- The `lock` / `catalysis` switches still turn a mechanism off; a pair at 0 never fires.
+- The `lock` list is also what flash uses.
+- The `flash` / `lock` / `catalysis` switches still turn a mechanism off; a pair at 0 never fires.
 - Bonds still let go after 12 s, and different sizes still interact only between free-standing things.
 - Averaged over participants, the raw share between different sizes ŵ = (x_co + x_ch + x_oh) / `total` is ½. Over 2000
   seeds at the defaults it was 0.50 (range 0.14–0.90).
@@ -148,15 +151,18 @@ for one run. To change a default, or to change *which* elements interact and *ho
 
 | what you want to change | where | notes |
 |---|---|---|
-| change a condition's default (`hier`, `composition`, `movement`, `chance`) or turn a mechanism on/off by default (`same`, `lock`, `catalysis`) | `DEFAULTS` in `src/config.ts` | the URL overrides it per run |
+| change a condition's default (`hier`, `composition`, `movement`, `chance`) or turn a mechanism on/off by default (`same`, `flash`, `catalysis`, `lock`) | `DEFAULTS` in `src/config.ts` | the URL overrides it per run |
 | turn similarity on by default at some levels | `parseConfig` in `src/config.ts`: `similar: levels(q.get('similar') ?? '0')` | `'0'` cells, `'0,1'` cells + organisms, `'all'` |
 | size bands, starting counts, movement | `DEFAULTS` in `src/config.ts` (`org`, `herd`, `free`, `herds`, `lone`, `move`, `wander`) | |
 | **how cells make organisms and organisms make herds (composition)** | `COMPOSITION` in `src/sim/world.ts` | see "Composition" below |
+| which type makes which flash | `DYNAMICS.flashPairs` in `src/sim/world.ts` | `[causer, target]`; its chances are `lockChance` |
+| time after a line before either thing can get another, how long spin and flash last | `DYNAMICS.cooldownTicks`, `DYNAMICS.effectTicks` | ticks (120 = 4 s, 90 = 3 s) |
+| how a flash looks (speed, brightness, background of an opened thing, outline, glow), the cells' handle (length, width) | `FLASH`, `HANDLE` in `src/render/renderer.ts` | drawing only; keep the flash below 3 per second (photosensitivity) |
 | which types bind (lock & key) | `DYNAMICS.lockPairs` in `src/sim/world.ts` | |
 | how likely lock & key is at each level | `DYNAMICS.lockChance` `[cells, organisms, herds]` | `0` switches that level off |
 | which type makes which spin (catalysis) | `DYNAMICS.catalysis` | `[catalyst, target]` |
 | how likely catalysis is at each level | `DYNAMICS.catChance` `[cells, organisms, herds]` | `0` switches that level off |
-| how near is "near" (interaction range), how far is "apart", how long the roll is shown | `DYNAMICS.rangeMargin`, `DYNAMICS.apartMargin`, `DYNAMICS.revealTicks` | per level `[cells, organisms, herds]`; ticks are 1/30 s |
+| how near is "near" (what counts as a bump), how far is "apart" (only without `bumps`), how long the roll is shown | `DYNAMICS.rangeMargin`, `DYNAMICS.apartMargin`, `DYNAMICS.revealTicks` | per level `[cells, organisms, herds]`; ticks are 1/30 s |
 | strengths of lock & key, catalysis, similarity | `DYNAMICS` (`bondK`, `lockAttract`, `lockRepel`, `catSpin`, `catDecay`, `simGain`, ...) | per level `[cells, organisms, herds]`; each has a comment |
 | **exactly which pairs attract or repel (the laws)** | `PAIR_RULES.laws` in `src/sim/world.ts` | `null` = left to the seed |
 | **exactly which types take part in similarity** | `PAIR_RULES.similarTypes`, `PAIR_RULES.similarRepel` | |
@@ -204,7 +210,9 @@ How cells make up organisms and organisms make up herds is set in **one place: `
 
 ### Specifying exactly who interacts with whom
 
-- **Lock & key:** `DYNAMICS.lockPairs` lists the pairs that bind, e.g. `[[1, 3]]` = purple and green. Add pairs like
+- **Flash:** `DYNAMICS.flashPairs` lists `[causer, target]`, e.g. `[[1, 3]]` = purple makes green flash. Its chances are
+  `DYNAMICS.lockChance`.
+- **Lock & key** (off by default)**:** `DYNAMICS.lockPairs` lists the pairs that bind, e.g. `[[1, 3]]` = purple and green. Add pairs like
   `[[1, 3], [0, 2]]`. Each thing binds to at most one partner. `DYNAMICS.lockChance` sets how likely an encounter is to
   bind at each level.
 - **Catalysis:** `DYNAMICS.catalysis` lists `[catalyst, target]`, e.g. `[[0, 2]]` = light blue makes red spin. Add more, e.g.
@@ -265,7 +273,7 @@ similarRepel: [false, true, true],
 | Esc / click empty space | clear selection |
 | drag the selected thing (or any part of it) | move it with all its parts (and its lock & key partner) |
 | Shift + drag | a member leaves its parent, taking its lock & key partner along (the pair stays attached); a free bound cell is pulled off its partner |
-| drop things together | nothing is built: they just meet (so lock & key and catalysis can be seen) |
+| drop things together | nothing is built: they just meet (so flashing, spinning and sticking can be seen) |
 | C while dragging | join the compatible parent it touches, else combine it with every loose same-level thing touching it into a new parent one level up (2+ cells → organism, 2+ organisms → herd, if the grammar allows); the drag continues with the result |
 | drag a picture from the add strip onto the world | add that element there (Explore; `spawn` action). The strip sits at the bottom of the world. composition=yes and the flat world: the 4 cells only, so anything bigger must be built by hand. composition=no: all 12 elements, cells, membranes and hazes (they arrive whole, made of their recipe-0 parts). No limit. The pictures are in a random order from the seed (`palette_order` `where: "explore"`) |
 | Delete (or Backspace) | remove the selected thing and everything inside it (`remove` action). A selected part leaves its whole, which bursts if only one part is left; the last part takes its empty whole with it. composition=no: only whole things can be selected, so a membrane or haze goes with its hidden parts. Also works in the generalisation tasks (it does not give back a drop) |
@@ -322,7 +330,7 @@ elsewhere). The window is not world state, so it doesn't affect replay: old and 
 
 Before exploring, participants practise each control in a small practice world of their own (`src/experiment/tutorial.ts`,
 settings in `TUT`, marked `TUNE:`). Each step is its own short sandbox trial: an empty, still world (`herds/lone/free 0`,
-`move` off) with **lock & key and catalysis off**, a few practice things placed by ordinary logged `spawn` actions, the
+`move` off) with **flash, lock & key and catalysis off**, a few practice things placed by ordinary logged `spawn` actions, the
 step's text in a panel on the right, and **Next** once the step's action is done. A "Skip this step" link appears after
 45 s (`TUT.skipAfterMs`), so nobody gets stuck.
 
@@ -331,7 +339,7 @@ step also says that the world has simple physics: you can drag one thing over an
 pushed apart (true in every condition; tested in `tests/tutorial.test.ts`).
 
 **Comprehension quiz.** After the last step comes a 5-question yes/no quiz (`TUT.quiz`, marked `TUNE:`), the same in
-every condition: click before dragging (yes), arrow keys zoom (no), white line when things react (yes), dropped things
+every condition: click before dragging (yes), arrow keys zoom (no), white line when things bump into each other (yes), dropped things
 stay on top of each other (no), tutorial things look like the real ones (no). All five are required. Any wrong answer
 shows "Some of your answers were not correct" (not which ones), and the participant goes through the **whole tutorial
 again**, with no limit, until all five are right. Every attempt is recorded (`tutorial_quiz`, `tutorial_attempt` under
@@ -342,7 +350,7 @@ again**, with no limit, until all five are right. Every attempt is recorded (`tu
 | 1 | Looking and selecting | one bigger thing made of small ones | a small thing, then the bigger one it is part of, was selected (without parts: something was selected, then the selection cleared) |
 | 2 | Moving things | one small thing | a drag moved it at least `TUT.minDragUnits` (40) |
 | 3 | Looking around | one thing just past the window's right edge, faint in the blur | the arrow keys brought it into the window |
-| 4 | Things can react | two things apart (bigger ones where they exist) | dragged next to each other, a **white line** showed for `TUT.linkMs` (0.5 s) |
+| 4 | Things can react | two things apart (bigger ones where they exist) | dragged next to each other, a **white line** linked them (and broke) |
 | 5 | Adding and removing | empty, with a strip of one grey practice picture | it was dragged in and a thing deleted |
 | 6 | Combining | two loose small things | C while dragging made a new whole |
 | 7 | Pulling apart | one bigger thing | a small thing was Shift-dragged out |
@@ -351,9 +359,8 @@ again**, with no limit, until all five are right. Every attempt is recorded (`tu
 - **Nothing about the real world is revealed.** Every practice thing is white / grey, and small ones are hexagons
   (`TUTORIAL_SKIN` in `src/render/skins.ts`), and the texts never name levels or mechanisms; the
   intro page says the practice things look different from the real ones.
-- **The white line in step 4 is drawn by the app, not by the simulation** (no mechanism fires, nothing sticks or spins).
-  It shows while the two things' edges are within `DYNAMICS.rangeMargin` of the smaller one, the same "near" as a real
-  encounter.
+- **The white line in step 4 is a real bump line** (see "Bumps"), the same as in the experiment. All mechanisms are off,
+  so it always breaks. The text says that sometimes something then happens and sometimes nothing does.
 - The Controls box (Explore) still lists every control, and the "Your first task" page points to it.
 
 ## Phases (inside `SandboxPlugin`)
@@ -386,17 +393,19 @@ again**, with no limit, until all five are right. Every attempt is recorded (`tu
    exploration world, and participants drag elements into it from a palette of all 12 pictures (the report's pictures, each task in its own random order;
    only cells in the flat condition). A dropped larger thing arrives already made of its recipe-0 parts. The prompt
    describes only the effect:
-   - **Task 1:** "Make two things stick together." Success = any two things bind by lock & key, at any sizes.
+   - **Task 1:** "Make something start flashing." Success = anything is made to flash, at any sizes. (With `lock=1`:
+     "Make two things stick together." Success = any two things bind by lock & key.)
    - **Task 2:** "Make something start spinning." Success = anything is made to spin by catalysis, at any sizes.
 
    Combining with C doesn't count. Which sizes did it is logged (`tiers`). On success a
    "Done!" message appears and **Continue** is enabled; otherwise the task ends when the minute is up. The chances are
    the participant's own `chance` and `cross` (under `none` the tasks can't succeed). At most 30 drops per task; no notepad.
-   Text, order, duration, drop limit and the target `{rule}` of each task are in `GEN` in
+   Text, duration, drop limit and the target `{rule}` of each task are in `GEN`, and the order in `taskOrder`, in
    `src/experiment/generalisation.ts` (`TUNE:`).
 4. **Ranking questions**: after the tasks (they show which colours interact, so they must not come before the tasks), two
    questions, one per interacting colour pair, in a random order drawn from the seed:
-   - **purple + green**: "When these two meet, how likely are they to **stick together**?"
+   - **purple + green**: "When these two meet, how likely is one of them to **start flashing**?" (with `lock=1`: "how
+     likely are they to **stick together**?")
    - **light blue + red**: "When these two meet, how likely is one of them to **start spinning**?"
 
    Each lists the six size pairs as pictures, each side showing that size in both colours, e.g.
@@ -409,7 +418,7 @@ again**, with no limit, until all five are right. Every attempt is recorded (`tu
 
 jsPsych timeline: consent form → welcome → tutorial intro → tutorial steps → comprehension quiz (repeats until all
 correct; see "Tutorial") → 2 instruction pages (your notepad, your
-first task) → sandbox (Explore + Report) → generalisation intro → task lock → task catalysis → 2 ranking questions (random
+first task) → sandbox (Explore + Report) → generalisation intro → task flash (or lock) → task catalysis → 2 ranking questions (random
 order) → demographics → end screen with a download button. The consent form (one **Proceed** button, plus a print button) is the
 IRB-approved text of `levels_consent.docx`, in `CONSENT` in `src/ui/consent.ts`; change its wording only with IRB approval.
 
@@ -456,7 +465,7 @@ Download: `levels-sandbox-<seed>-<ISO timestamp>.json`. A copy is kept in `local
 `levels-sandbox-last`), refreshed every 10 s, at each phase change, after each task and at the end.
 
 The file is the main session's log (`header`, `events`) plus `tutorial`: one ordinary log per practice step (its `config`
-adds `tutorial: <step>` and `herds: 0, lone: 0, free: 0, move: false, lock: false, catalysis: false`), plus
+adds `tutorial: <step>` and `herds: 0, lone: 0, free: 0, move: false, flash: false, lock: false, catalysis: false`), plus
 `generalisation`: one ordinary log per task (its `config` adds `task` and `herds: 0, lone: 0, free: 0`). Each has its own
 `header` and `events`, so every practice world and task world replays on its own (`npm run replay` checks them all).
 Practice logs have the usual event types (spawns of the set-up, then the participant's actions), plus
@@ -465,7 +474,7 @@ Practice logs have the usual event types (spawns of the set-up, then the partici
 (1, 2, …: a failed quiz repeats the whole tutorial, so `tutorial` holds the step logs of every attempt, in order).
 
 The ranking questions are logged in the **main** log, after its `session_end` (they come after the tasks; replay reads
-only actions and hashes, so they don't affect it): `ranking_order {question: "lock"|"catalysis", position: 1|2, items}`
+only actions and hashes, so they don't affect it): `ranking_order {question: "flash"|"lock"|"catalysis", position: 1|2, items}`
 (the pool order shown), `ranking {question, op: "place"|"remove"|"swap", pair, slot, …}` for every move (slots 0–5,
 0 = most likely), and `ranking_final {question, ranking, complete, skipped}` (`ranking`: the pair keys from most to least
 likely).
@@ -499,15 +508,15 @@ Task logs have the same event types, plus `task_success {task, tick, tiers}`, `t
 | `view_stats` | every 30 ticks (1 s of sim time, alongside `hash`): `{x, y, w, h, counts, events_in, events_out}`. `counts` = alive things whose centre is in the window, `[cells[4], organisms[4], herds[4]]` by colour (0 light blue, 1 purple, 2 red, 3 green; parts inside wholes count too); `events_in` / `events_out` = sim events in that second that did / didn't happen in the window |
 | `inView` (field) | on every sim event (`encounter`, `founded`, `organism_death`, `herd_dissolved`, `removed`, `swapped`, `region_depleted`): true if any thing it involves (its drawn circle) overlaps the window at that moment. Actions need no flag: they can only happen inside the window |
 | `hash` | `{hash}` every 30 ticks (1 s of sim time) |
-| `snapshot` | full world (all live entities, every field) every 300 ticks (10 s of sim time), plus at start and end |
+| `snapshot` | full world (all live entities, every field; `spinUntil`, `flashUntil`, `coolUntil` only while still ahead) every 300 ticks (10 s of sim time), plus at start and end |
 | `organism_death` | `{id, cause: "health"\|"empty"\|"size", cells}` (`size`: it fell apart outside its size band) |
 | `founded` | `{id, tier, type, realisation, members}` when a `combine` creates a new organism/herd |
 | `herd_dissolved` | `{id}` when emptied; `{id, cause: "size", organisms}` when it fell apart outside its size band |
-| `encounter` | `{rule: "lock"\|"catalysis", tier, tierB, a, b, ok}` (`tier`/`tierB`: the levels of `a`/`b`; different for a cross-size pair): a roll took effect after its reveal; `ok` = they bound / the target started spinning (false if the roll failed or they left range in time) |
+| `encounter` | `{rule: "flash"\|"lock"\|"catalysis", tier, tierB, a, b, ok}` (`tier`/`tierB`: the levels of `a`/`b`; different for a cross-size pair): a roll took effect after its reveal; `ok` = the target started flashing or spinning / they bound (false if the roll failed or they left range in time). Bumps between colours without a rule are **not logged** (nor counted in `view_stats`), to keep files small; the sim emits them as `rule: "none"` and a replay reproduces them |
 | `removed` | `{id, tier, ids}` after a `remove` action: `ids` lists every entity removed (`id` first, then everything inside it) |
 | `region_depleted`, `swapped` | sim events |
 | `phase` | `{from, to, index}` |
-| `palette_order` | `{where: "report"\|"explore"\|"lock"\|"catalysis", order}`: the palette's pictures in display order, as token keys `"tier:type"` (random per palette, from the seed and `PALETTE_SALT` in `src/ui/tokens.ts`); logged when the palette is built |
+| `palette_order` | `{where: "report"\|"explore"\|"flash"\|"lock"\|"catalysis", order}`: the palette's pictures in display order, as token keys `"tier:type"` (random per palette, from the seed and `PALETTE_SALT` in `src/ui/tokens.ts`); logged when the palette is built |
 | `report` | `step{step}` (0 describe, 1 rules, 2 organise); `answer{q: "describe"\|"organise", from, to}`; `rule_add{id, kind: "interaction"\|"makeup"\|"other"}`; `rule_set{id, field, from, to}`; `rule_delete{id, rule}`. Tokens are `{tier, type}` (level and colour) |
 | `notepad` | `{text, reason: "pause"\|"hide"\|"end"}`: the full notepad text, when typing paused for 2 s, when it was hidden, or at the end (only if it changed since the last report) |
 | `notepad_toggle` | `{open}` when the notepad is shown/hidden; one `{open: true}` when the report starts, as the notepad is opened for them |
@@ -543,7 +552,9 @@ Where the brief left something open, I chose the following.
   organisms touch at `P.rmin[1]` = 68. Herds hold their organisms on a ring of `11 + 11n` with a padding of 4, so a 3-organism
   herd has radius ~80 (with 4-cell organisms); herds touch at `P.rmin[2]` = 180.
   Herds are drawn with a **double border** (outer ring plus a thinner inner ring). Where catalysis can turn them, organisms and
-  herds carry an outlined **rotation knob** on the rim (organisms ~22 % of their radius, herds ~14 %).
+  herds carry an outlined **rotation knob** on the rim (organisms ~22 % of their radius, herds ~14 %), and every cell, of
+  any colour, a **handle**: a short line sticking out of the rim (`HANDLE` in `src/render/renderer.ts`). Handles are only
+  drawn: they don't collide and can't be clicked.
 - Grammar: 4 colours at every level (light blue, purple, red, green). Each colour of organism and herd has 2 recipes (realisations), built from `COMPOSITION` (default `'same'`: own colour only, 4 / 3 cells and 3 / 2 organisms). **Generation always uses recipe 0**; recipe 1 appears only via the debug swap.
 - `herds` herds (default 8; they cycle through the four colours), `lone` lone organisms (default 22; skipped if cells inside organisms would exceed 380), then `free` loose cells (default 170). Defaults live in `DEFAULTS` in `src/config.ts`. Each starting herd has 3 organisms of 4 cells (recipe 0 of `COMPOSITION`). With 8 herds that gives 46 organisms (24 in herds, 22 lone) and ~354 cells at the start (seed 42: 354 cells, 46 organisms). Tests check the loose-cell count and the cap over 32 seeds. More loose cells means more crowding: at seed 42 about 5 organisms died in 3 min with 120 loose cells (2 with 50, 9 with 200), measured with the earlier, larger organisms and smaller cells.
 - The laws (3×3 cell, 3×3 organism, 2×2 herd matrices, cruise speeds and turn rates) are drawn from the seed, so each seed is a different "physics".
@@ -571,41 +582,54 @@ Where the brief left something open, I chose the following.
 - **Flat condition:** cells are re-scattered at random (not at their hierarchical positions). The "single uniform matrix" is **all zeros**: a probe showed that any positive uniform attraction (even 0.02–0.05) makes clumps where 77–100 % of close pairs persist over 20 s, contradicting "groups never stabilise". At 0, pairings are transient (~40 %). Flat cells get more random motion (60 vs 30).
 - Flat health regions: 6 circles (r = 230) on a 3 × 2 grid. Region stress is the smoothed cell count inside divided by the count expected under uniform spread. Health falls when that ratio exceeds 1.5.
 
-**Mechanisms** (`lock` and `catalysis` on by default; `similar` off by default)
+**Mechanisms** (`flash` and `catalysis` on by default; `lock` and `similar` off by default)
 
 The rules are kept in `DYNAMICS` in `src/sim/world.ts`. Lock & key and catalysis act at **every level** and, depending
 on `cross`, also between free-standing things of **different** sizes (see "Size-pair chances"). Below, "same level"
 describes same-size pairs; different-size pairs follow the same encounter rules.
 
-**Chance per encounter.** Two eligible things of the same level are **near** when the gap between their edges is below
-`rangeMargin` (10 / 20 / 60 units for cells / organisms / herds). The moment they come near, also while one of them is
-being dragged, the dice are rolled **once** for each rule that applies. They then have to **move apart** (gap above
-`apartMargin`: 20 / 40 / 120) and come near again before they can roll again; wiggling in between never re-rolls. Members of
-the same whole get one roll when they first become siblings. **Mechanisms stay inside their whole:** a part (a cell in a
-membrane, a membrane in a haze) interacts only with the other parts of the same whole, never with a loose thing or a part
-of another whole; loose things interact with loose things. An encounter between two loose things ends as soon as one of
-them joins something (a catalysed spin then stops). Rolls use the seeded random generator in a fixed order, so runs
-replay exactly. The chances depend on the `chance` condition (`graded` tables, `uniform` means, or `none`); a chance of `0`
-switches the rule off at that level.
+**Bumps** (`bumps`, always on in the app: `DEFAULTS.bumps`). Two free-standing things of **any colours and sizes** are
+**near** when the gap between their edges is below `rangeMargin` of the smaller one (10 / 20 / 60 units for cells /
+organisms / herds). The moment they come near, also while one is being dragged, a **white line links them**. If their
+colours have a rule (purple + green, light blue + red), the dice are rolled with the chance of their size pair; for other
+colours nothing can happen.
+- **Cooldown, per thing:** after a line, whatever its result, **neither of the two** can get another line for
+  `cooldownTicks` (4 s), with each other or with anything else. After that they roll again if still near. A thing near
+  several others meets the **nearest** one. A thing's cooldown doesn't apply to its parts. A bound lock & key pair gets no
+  lines with each other.
+- **Parts of a whole** always touch, so they get no line. If their colours have a rule (mixed recipes only), they roll
+  every 4 s too. A part never interacts with a loose thing or with a part of another whole.
+- Rolls use the seeded random generator in a fixed order, so runs replay exactly.
 
-**What participants see.** As soon as the dice are rolled, a **line links the two** (white for lock & key, the catalyst's
-colour for catalysis). It grows out from the middle and pulses for `revealTicks` (0.4 s), then the result takes effect:
-- lock & key: they **snap together** and the line tightens into the bond. If one of them is being dragged, the other comes
-  along with the drag;
-- catalysis: the line fades and the target **starts spinning**, for as long as the two stay near;
-- failure, or the pair left range before the reveal ended: the line **breaks**. The two halves pull back and fade.
+**What participants see.** The line grows out from the middle and pulses for `revealTicks` (0.4 s), then the result shows:
+- **flash:** the line fades and the green thing **flashes** (pulses toward white, twice a second, with a glow around it) for `effectTicks` (3 s);
+- **catalysis:** the line fades and the red thing **spins** for `effectTicks` (3 s), then stops;
+- **lock & key:** they **snap together** and the line tightens into the bond. A dragged one's partner comes along;
+- **failure**, no rule, or the pair left range before the reveal ended: the line **breaks**. The two halves pull back and fade.
 
-Each result is logged as an `encounter` event.
+When an organism or herd that is hovered over (so its parts show) flashes, its background, outline and the glow pulse. Its
+parts keep their colour: the whole flashes, not they.
+
+Lines are always white (black in the `abstract` skin, whose background is light), so they don't give away which colours
+react. Flash and spin run their full time even if the two separate. The cooldown is
+longer than the effect, so there is always a pause of at least 1 s before the same thing can flash or spin again.
+
+Each result is logged as an `encounter` event, except bumps between colours without a rule.
+
+**Logs recorded before `bumps`** have none in their header and replay with the old rule: only colours with a rule meet, a
+pair rolls once and must move apart (`apartMargin`: 20 / 40 / 120) before it can roll again, siblings roll once, and spin
+lasts while the two stay near and then winds down over ~2 s.
 
 | mechanism | rule | chance per encounter (cells / organisms / herds) | other settings |
 |---|---|---|---|
+| flash | A purple thing makes a green one **flash** for 3 s, if the roll succeeds. Never the reverse; no pull beforehand, no sticking | **90 % / 50 % / 10 %** (lock & key's; same size, w ≤ ½) | – |
 | lock & key | A purple and a green thing **bind** when two free, unbound ones of the same level come near and the roll succeeds. Before that, two free, unbound ones **pull gently together** (within 40 / 90 / 260 units; strength 50 / 20 / 8 at contact; needs `move=1`). The pull stops once their encounter has been rolled. A spring holds a bound pair touching, and it is dragged as one. It lets go after 12 s, or earlier with Shift-drag. Inside a whole (possible only with mixed recipes), unbound purple and green members pair up. A pair stays attached when it joins or combines, and sits together on its parent's ring. A bound cell **mildly pushes away other cells** within 30 units, so pairs don't clump | **90 % / 50 % / 10 %** (same size, w ≤ ½) | bond spring 60 / 30 / 8; every bond lasts 12 s |
-| catalysis | A light blue thing near a red one of the same level makes the red one **spin**, if the roll succeeds, for as long as they stay near. After contact ends it keeps spinning, slowing by 4 % per tick, and stops ~2 s later. A spinning cell turns its shape; a spinning organism or herd turns its ring of members, with a rim dot showing its orientation. Inside a whole (mixed recipes only), a catalyst and its target sit together | **50 % / 90 % / 10 %** (same size, w ≤ ½) | spin 3 / 3 / 1 rad/s |
+| catalysis | A light blue thing near a red one of the same level makes the red one **spin** for 3 s, if the roll succeeds. A spinning cell turns its shape and handle; a spinning organism or herd turns its ring of members, with a rim dot showing its orientation. Inside a whole (mixed recipes only), a catalyst and its target sit together | **50 % / 90 % / 10 %** (same size, w ≤ ½) | spin 3 / 3 / 1 rad/s |
 | similarity | like types attract, unlike types repel, with the same kernel as the laws. Purple–green pairs are exempt from the repulsion while lock is on | – (a force, always on where switched on) | gain 45 / 18 / 20 |
 
 The encounters already rolled for are world state (`contacts`). Like `bond` and `spin`, they are hashed and in snapshots.
-Bond and spin are entity state (`bond`, `spin`) and are hashed. Similarity needs `move=1` (it is a force); lock & key and
-catalysis also work with `move=0`.
+Bond, spin and the ends of the effects are entity state (`bond`, `spin`, `spinUntil`, `flashUntil`, `coolUntil`) and are hashed.
+Similarity needs `move=1` (it is a force); flash, lock & key and catalysis also work with `move=0`.
 
 **Building only on C.** Dropping things together never builds anything. It just lets them meet, so a participant can see
 whether two cells lock, or whether one organism sets another spinning. Pressing **C while dragging** builds:

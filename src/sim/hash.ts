@@ -53,6 +53,12 @@ export function hashWorld(s: WorldState): string {
     // timed bonds exist only with `cross` or drawn pair chances, so logs recorded before them still replay
     if (timedBonds(s.config)) h.num(e.bondUntil);
     h.num(e.spin);
+    // only with `bumps`, so logs recorded before it still replay
+    if (s.config.bumps) {
+      h.num(e.spinUntil);
+      h.num(e.flashUntil);
+      h.num(e.coolUntil);
+    }
     // only hashed where it is used, so logs recorded before it existed (laws=1) still replay
     if (s.config.laws === false) h.num(e.heading);
   }

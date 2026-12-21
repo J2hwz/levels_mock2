@@ -43,7 +43,7 @@ describe('determinism', () => {
 });
 
 describe('replay', () => {
-  it.each(['?seed=42', '?seed=42&move=0', '?seed=42&movement=laws', '?seed=5&hier=0', '?seed=9&eps=0.3&composition=no', '?seed=42&lock=all&catalysis=all&similar=all', '?seed=42&lock=0&catalysis=0', '?seed=42&chance=uniform', '?seed=42&chance=none', '?seed=42&cross=0.5', '?seed=42&cross=1&chance=uniform', '?seed=5&hier=0&lock=0&catalysis=0&similar=0'])(
+  it.each(['?seed=42', '?seed=42&move=0', '?seed=42&movement=laws', '?seed=5&hier=0', '?seed=9&eps=0.3&composition=no', '?seed=42&lock=all&catalysis=all&similar=all', '?seed=42&flash=0&catalysis=0', '?seed=42&lock=1', '?seed=42&lock=1&flash=1&cross=0.5&pairs=rule', '?seed=42&chance=uniform', '?seed=42&chance=none', '?seed=42&cross=0.5', '?seed=42&cross=1&chance=uniform', '?seed=5&hier=0&lock=0&catalysis=0&similar=0'])(
     'replays a recorded log (%s) to the logged final hash',
     (q) => {
       const session = testSession(q);
@@ -94,7 +94,7 @@ describe('replay', () => {
     ]));
     // ranking questions (after the tasks): both answered, each a full ranking of the six size pairs
     const finals = log.events.filter((e: { type: string }) => e.type === 'ranking_final').map((e: { payload: { question: string; ranking: string[]; complete: boolean } }) => e.payload);
-    expect(finals.map((f: { question: string }) => f.question).sort()).toEqual(['catalysis', 'lock']);
+    expect(finals.map((f: { question: string }) => f.question).sort()).toEqual(['catalysis', 'flash']);
     for (const f of finals) {
       expect(f.complete).toBe(true);
       expect([...f.ranking].sort()).toEqual(['cc', 'ch', 'co', 'hh', 'oh', 'oo']);
@@ -111,13 +111,13 @@ describe('replay', () => {
       expect(t.events.find((e) => e.type === 'tutorial_attempt')?.payload).toEqual({ attempt });
       expect(t.events.find((e) => e.type === 'tutorial_end')?.payload).toMatchObject({ step: t.header.config.tutorial, done: attempt === 1 });
       // the practice world has no real mechanisms
-      expect(t.header.config).toMatchObject({ lock: false, catalysis: false, move: false, herds: 0, lone: 0, free: 0 });
+      expect(t.header.config).toMatchObject({ flash: false, lock: false, catalysis: false, move: false, herds: 0, lone: 0, free: 0 });
     });
     // the quiz: failed once (one wrong answer), then passed
     const quizzes = log.events.filter((e: { type: string }) => e.type === 'tutorial_quiz').map((e: { payload: { attempt: number; passed: boolean } }) => [e.payload.attempt, e.payload.passed]);
     expect(quizzes).toEqual([[1, false], [2, true]]);
     // generalisation: one replayable log per task, each with its drops and an end record
-    expect(log.generalisation.map((g: { header: { config: { task: string } } }) => g.header.config.task)).toEqual(['lock', 'catalysis']);
+    expect(log.generalisation.map((g: { header: { config: { task: string } } }) => g.header.config.task)).toEqual(['flash', 'catalysis']);
     for (const g of log.generalisation) {
       const r = replay(g);
       expect(r.mismatches).toEqual([]);
@@ -1924,5 +1924,194 @@ describe('remove (Delete key): the selected thing and everything inside it', () 
     session.end();
     const r = replay(JSON.parse(JSON.stringify(session.logger.toJSON())));
     expect(r.ok).toBe(true);
+  });
+});
+
+describe('bumps (SimConfig.bumps): a line on every bump, a cooldown per thing, and effects of a fixed length', () => {
+  const [R, COOL, EFFECT] = [DYNAMICS.revealTicks, DYNAMICS.cooldownTicks, DYNAMICS.effectTicks];
+  const all = (pct: number) => ({ lock: Array(6).fill(pct), catalysis: Array(6).fill(pct) });
+  /** an empty, still world where every size pair succeeds with `pct` % */
+  const world = (pct: number, dyn: Partial<Dynamics> = {}, seed = 42) =>
+    createWorld({ hier: true, eps: 0.05, seed, move: false, herds: 0, lone: 0, free: 0, bumps: true, pairChance: all(pct), dyn: { lock: false, catalysis: true, flash: true, similar: OFF, ...dyn } });
+  const add = (s: WorldState, tier: 0 | 1 | 2, type: number, x: number, y = 800) => {
+    const before = s.entities.length;
+    applyAction(s, { kind: 'spawn', tier, type, x, y });
+    return s.entities.slice(before).find((e) => e.parent < 0)!;
+  };
+  const beside = (s: WorldState, a: Entity, b: Entity, gap = 3) => place(s, b.id, a.x + naturalRadius(s, a) + naturalRadius(s, b) + gap, a.y);
+  /** a at the centre of the world and b next to it */
+  const meet = (s: WorldState, ta: 0 | 1 | 2, ca: number, tb: 0 | 1 | 2, cb: number) => {
+    const a = add(s, ta, ca, 1000);
+    const b = add(s, tb, cb, 1600);
+    beside(s, a, b);
+    return [a, b] as const;
+  };
+  const setChance = (s: WorldState, pct: number) => (s.config.pairChance = all(pct));
+  const encounters = (evs: SimEvent[]) => evs.filter((e) => e.kind === 'encounter');
+  const SIZES = [0, 1, 2] as const;
+
+  it('every colour pair gets a line; pairs without a rule never succeed, even at 100 %', () => {
+    for (let ca = 0; ca < 4; ca++)
+      for (let cb = ca; cb < 4; cb++) {
+        const s = world(100);
+        const [a, b] = meet(s, 0, ca, 0, cb);
+        ticks(s, 1);
+        expect(s.contacts.size).toBe(1);
+        const rule = ca === 0 && cb === 2 ? 'catalysis' : ca === 1 && cb === 3 ? 'flash' : 'none';
+        expect(encounters(ticks(s, R))).toEqual([{ kind: 'encounter', rule, tier: 0, tierB: 0, a: a.id, b: b.id, ok: rule !== 'none' }]);
+        if (rule === 'none') expect([a, b].every((e) => e.spin === 0 && e.flashUntil === 0 && e.bond < 0)).toBe(true);
+      }
+  });
+
+  it('lines also with chance=none, but nothing ever happens', () => {
+    const s = createWorld({ ...world(0).config, pairChance: undefined, chance: 'none' });
+    const [p, g] = meet(s, 0, PURPLE, 0, 3);
+    expect(encounters(ticks(s, R + 1))).toMatchObject([{ rule: 'flash', ok: false }]);
+    expect([p.flashUntil, g.flashUntil]).toEqual([0, 0]);
+  });
+
+  it('purple makes green flash, never the reverse, at every pair of sizes; no sticking', () => {
+    for (const tp of SIZES)
+      for (const tg of SIZES) {
+        const s = world(100);
+        const [p, g] = meet(s, tp, PURPLE, tg, 3);
+        ticks(s, R + 1);
+        expect(g.flashUntil).toBeGreaterThan(s.tick);
+        expect([p.flashUntil, p.bond, g.bond, g.spin]).toEqual([0, -1, -1, 0]);
+      }
+  });
+
+  it('staying near: a new line exactly every cooldownTicks', () => {
+    const s = world(0);
+    const [a, b] = meet(s, 0, 2, 0, 2);
+    const at: number[] = [];
+    for (let i = 0; i < 3 * COOL + 1; i++) {
+      beside(s, a, b);
+      const t = s.tick;
+      ticks(s, 1);
+      if ([...s.contacts.values()][0].tick === t) at.push(t);
+    }
+    expect(at).toEqual([0, COOL, 2 * COOL, 3 * COOL]);
+  });
+
+  it('after a line neither thing gets another one, with each other or anything else, until the cooldown is over', () => {
+    const s = world(0);
+    const [a, b] = meet(s, 0, PURPLE, 0, 3);
+    ticks(s, 1);
+    place(s, b.id, a.x + 500, a.y);
+    ticks(s, 30);
+    beside(s, a, b);
+    ticks(s, 1);
+    expect([...s.contacts.values()].map((e) => e.tick)).toEqual([0]);
+    const c = add(s, 0, 3, 1000, 1200);
+    place(s, c.id, a.x - 24, a.y);
+    // c is fresh but a is on cooldown: nothing until then
+    while (s.tick < COOL) {
+      expect([...s.contacts.values()].map((e) => e.tick)).toEqual([0]);
+      place(s, c.id, a.x - 24, a.y);
+      place(s, b.id, a.x + 500, a.y);
+      ticks(s, 1);
+    }
+    place(s, c.id, a.x - 24, a.y);
+    ticks(s, 1);
+    expect([...s.contacts.keys()]).toEqual([pairKey(a.id, c.id)]);
+    expect(s.contacts.get(pairKey(a.id, c.id))!.tick).toBe(COOL);
+  });
+
+  it('near several things at once: one line, with the nearest', () => {
+    const s = world(0);
+    const [a, b] = meet(s, 0, 0, 0, 0);
+    beside(s, a, b, 6);
+    const c = add(s, 0, 1, 1000, 1200);
+    place(s, c.id, a.x - 23, a.y);
+    ticks(s, 1);
+    expect([...s.contacts.keys()]).toEqual([pairKey(a.id, c.id)]);
+  });
+
+  // [causer colour, target colour, is the effect on after this tick?]
+  const EFFECTS = [
+    ['spin', 0, 2, (_s: WorldState, e: Entity) => e.spin > 0],
+    ['flash', PURPLE, 3, (s: WorldState, e: Entity) => e.flashUntil > s.tick - 1],
+  ] as const;
+
+  it.each(EFFECTS)('%s lasts exactly effectTicks, also after they separate', (_name, ca, cb, on) => {
+    for (const apart of [false, true]) {
+      const s = world(100);
+      const [a, b] = meet(s, 0, ca, 0, cb);
+      ticks(s, R);
+      expect(on(s, b)).toBe(false);
+      setChance(s, 0); // the re-roll, if any, fails
+      let n = 0;
+      for (let i = 0; i < 2 * EFFECT; i++) {
+        ticks(s, 1);
+        if (on(s, b)) n++;
+        if (apart && i === 0) place(s, b.id, a.x + 500, a.y);
+      }
+      expect(n).toBe(EFFECT);
+    }
+  });
+
+  it.each(EFFECTS)('%s: stops until the next roll succeeds, with the same partner or another one', (_name, ca, cb, on) => {
+    for (const swap of [false, true]) {
+      const s = world(100);
+      const [a, b] = meet(s, 0, ca, 0, cb);
+      const c = add(s, 0, ca, 1000, 1200);
+      ticks(s, R);
+      for (let i = 0; i < 2 * COOL; i++) {
+        if (swap && i === 1) place(s, a.id, 300, 300);
+        if (swap && i >= 1) place(s, c.id, b.x + 24, b.y);
+        else beside(s, a, b);
+        ticks(s, 1);
+        expect(on(s, b)).toBe(i % COOL < EFFECT);
+      }
+    }
+  });
+
+  it('green flashes at the size-pair chance (400 bumps)', () => {
+    const s = world(60);
+    const [p, g] = meet(s, 0, PURPLE, 1, 3);
+    let hits = 0;
+    for (let i = 0; i < 400; i++) {
+      beside(s, p, g);
+      const evs = encounters(ticks(s, R + 1)) as { ok: boolean }[];
+      expect(evs).toHaveLength(1);
+      if (evs[0].ok) hits++;
+      place(s, g.id, p.x + 500, p.y);
+      ticks(s, COOL - R);
+    }
+    expect(Math.abs(hits / 400 - 0.6)).toBeLessThan(0.08);
+  });
+
+  it('lock & key still binds when it is on, and a bound pair gets no new lines', () => {
+    const s = world(100, { lock: true, flash: false });
+    const [p, g] = meet(s, 0, PURPLE, 0, 3);
+    expect(encounters(ticks(s, R + 1))).toMatchObject([{ rule: 'lock', ok: true }]);
+    expect(p.bond).toBe(g.id);
+    expect(encounters(ticks(s, 2 * COOL))).toEqual([]);
+    expect(p.bond).toBe(g.id);
+  });
+
+  it('parts of one whole get no line', () => {
+    const s = world(100);
+    add(s, 2, 1, 1000);
+    expect(encounters(ticks(s, 2 * COOL))).toEqual([]);
+    expect(s.contacts.size).toBe(0);
+  });
+
+  it('config: flash is the default; lock=1 replaces it unless flash=1 is given; bumps is in the header, and headers without it stay legacy', () => {
+    const on = (q: string) => { const c = testConfig(q); return [c.flash, c.lock]; };
+    expect(on('?seed=1')).toEqual([true, false]);
+    expect(on('?seed=1&lock=1')).toEqual([false, true]);
+    expect(on('?seed=1&lock=1&flash=1')).toEqual([true, true]);
+    expect(simConfigOf(testConfig('?seed=1')).bumps).toBe(true);
+    const { bumps: _b, flash: _f, ...old } = testConfig('?seed=1');
+    expect(simConfigOf(old)).toMatchObject({ bumps: false, dyn: { flash: false } });
+  });
+
+  it('the flash task needs a flash, not a bump without effect', () => {
+    const e = { kind: 'encounter', tier: 0, tierB: 0, a: 1, b: 2 } as const;
+    expect(isTaskSuccess('flash', { ...e, rule: 'flash', ok: true })).toBe(true);
+    expect(isTaskSuccess('flash', { ...e, rule: 'flash', ok: false })).toBe(false);
+    expect(isTaskSuccess('flash', { ...e, rule: 'none', ok: false })).toBe(false);
   });
 });
