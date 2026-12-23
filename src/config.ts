@@ -1,14 +1,14 @@
 // All experiment dials + URL-param parsing.
 // ?hier=1|0&composition=yes|no&movement=random|laws&cross=0..1&skin=biology|abstract&seed=42&eps=0.05&move=1|0&wander=1&reveal=1|0
-//  &flash=1|0&catalysis=1|0&lock=1|0&similar=0,1,2|all&org=2-5&herd=2-4&free=140&herds=7&lone=18&same=0|1&chance=graded|uniform|none&pairs=draw|rule&total=300&cap=100&short=1&debug=1
+//  &flash=1|0&catalysis=1|0&lock=1|0&similar=0,1,2|all&org=2-5&herd=2-4&free=140&herds=7&lone=18&same=0|1&chance=graded|uniform|none&pairs=mixing|draw|rule&tmin=100&tmax=300&total=300&cap=100&short=1&debug=1
 
-import { type PairChances, drawPairChances } from './sim/pairs';
+import { type MixingDraw, type PairChances, drawMixingFirst, drawPairChances } from './sim/pairs';
 import { hash01 } from './sim/rng';
 import type { ChanceMode, Dynamics, SimConfig } from './sim/world';
 
 export type Movement = 'random' | 'laws';
 export type Skin = 'biology' | 'abstract';
-export type PairsMode = 'draw' | 'rule';
+export type PairsMode = 'mixing' | 'draw' | 'rule';
 
 export interface Config {
   hier: boolean;
@@ -50,16 +50,22 @@ export interface Config {
   chance: ChanceMode;
   /**
    * who interacts, w in [0, 1]: 0 = only same-size pairs, 1/2 = every size pair, 1 = only different-size pairs.
-   * From the link (`cross=`), else DEFAULTS.cross, else drawn uniformly from the seed.
+   * From the link (`cross=`), else DEFAULTS.cross, else drawn uniformly from the seed. Only with pairs=rule: the
+   * drawn chances don't use it, and must not be mistaken for their w (`pairDraw`).
    */
-  cross: number;
-  /** size-pair chances: 'draw' = six numbers per mechanism drawn from the seed (replace chance / cross); 'rule' = chance / cross */
+  cross?: number;
+  /** size-pair chances: 'mixing' | 'draw' = six numbers per mechanism drawn from the seed (replace chance / cross); 'rule' = chance / cross */
   pairs: PairsMode;
+  /** pairs=mixing: each mechanism's total T is a whole number drawn from [tmin, tmax] (percent) */
+  tmin?: number;
+  tmax?: number;
   /** pairs=draw: what the six drawn numbers (percent) add up to */
-  total: number;
-  /** pairs=draw: largest allowed number L (percent) */
+  total?: number;
+  /** drawn chances: largest allowed number L (percent) */
   cap: number;
-  /** pairs=draw: the drawn whole percentages per size pair (src/sim/pairs.ts PAIR_ORDER), recorded in the header */
+  /** pairs=mixing: w, T and what followed from them, per mechanism; a record only, the sim uses `pairChance` */
+  pairDraw?: { lock: MixingDraw; catalysis: MixingDraw };
+  /** drawn chances: the drawn whole percentages per size pair (src/sim/pairs.ts PAIR_ORDER), recorded in the header */
   pairChance?: PairChances;
   short: boolean;
   debug: boolean;
@@ -78,7 +84,8 @@ export interface Config {
 //   conditions .......... hier, composition, movement, chance, cross
 //   mechanisms on/off ... same, flash, catalysis, lock (similar: see parseConfig, `levels(q.get('similar'))`)
 //   chance condition ... chance: 'graded' (DYNAMICS tables) | 'uniform' (mean of each table) | 'none' (no interactions)
-//   drawn chances ...... pairs: 'draw' (six seed-drawn numbers per mechanism, replace chance and cross) | 'rule'; total, cap
+//   drawn chances ...... pairs: 'mixing' (w and T first; tmin, tmax, cap) | 'draw' (one fixed total; total, cap), six
+//                        seed-drawn numbers per mechanism that replace chance and cross | 'rule' (chance and cross)
 //   motion details ..... move (still world), wander (strength of movement=random)
 //   size bands ......... org, herd
 //   starting world ..... free, herds, lone
@@ -113,14 +120,18 @@ export const DEFAULTS = {
   chance: 'graded' as ChanceMode,
   /**
    * who-interacts value w in [0, 1] (0 = same size only, 1/2 = every size pair, 1 = different sizes only).
-   * null = each participant gets w drawn uniformly from their seed (recorded in the header as `cross`).
+   * null = each participant gets w drawn uniformly from their seed (recorded in the header as `cross`). pairs=rule only.
    */
   cross: null as number | null,
-  /** size-pair chances: 'draw' = drawn from the seed per participant (overrides chance and cross) | 'rule' = chance / cross */
-  pairs: 'draw' as PairsMode,
+  // TUNE: how the size-pair chances are set. 'mixing' = drawn per participant, the share between different sizes first |
+  // 'draw' = drawn per participant from one fixed total | 'rule' = chance / cross (the drawn ones ignore those two)
+  pairs: 'mixing' as PairsMode,
+  // TUNE: pairs=mixing: flash and spin each draw their own total T from [tmin, tmax], %; mean chance = T / 6. At most 3 x cap
+  tmin: 100,
+  tmax: 300,
   /** pairs=draw: the six numbers (chances per encounter, %) add up to this; mean chance = total / 6 */
   total: 300,
-  /** pairs=draw: largest allowed number L, % (1..100); total is lowered to at most 6 x cap */
+  /** drawn chances: largest allowed number L, % (1..100); total is lowered to at most 6 x cap, tmin and tmax to 3 x cap */
   cap: 100,
   exploreMs: 6 * 60 * 1000,
   shortExploreMs: 60 * 1000,
@@ -187,10 +198,18 @@ export function parseConfig(search: string, randomSeed: () => number = () => Mat
   const crossNum = q.get('cross') === null ? NaN : Number(q.get('cross'));
   const cross = Number.isFinite(crossNum) ? Math.min(1, Math.max(0, crossNum)) : DEFAULTS.cross ?? crossFromSeed(seed);
   const pm = q.get('pairs')?.trim().toLowerCase();
-  const pairs: PairsMode = pm === 'draw' || pm === 'rule' ? pm : DEFAULTS.pairs;
+  const pairs: PairsMode = pm === 'mixing' || pm === 'draw' || pm === 'rule' ? pm : DEFAULTS.pairs;
   const cap = count(q.get('cap'), DEFAULTS.cap, 1, 100);
   const total = count(q.get('total'), Math.min(DEFAULTS.total, 6 * cap), 0, 6 * cap);
+  const tmin = count(q.get('tmin'), Math.min(DEFAULTS.tmin, 3 * cap), 1, 3 * cap);
+  const tmax = count(q.get('tmax'), Math.max(tmin, Math.min(DEFAULTS.tmax, 3 * cap)), tmin, 3 * cap);
   const lock = onOff(q.get('lock'), DEFAULTS.lock);
+  const pairSettings = (): Partial<Config> => {
+    if (pairs === 'rule') return { cross };
+    if (pairs === 'draw') return { total, pairChance: drawPairChances(seed, total, cap) };
+    const { chances, draws } = drawMixingFirst(seed, tmin, tmax, cap);
+    return { tmin, tmax, pairDraw: draws, pairChance: chances };
+  };
   return {
     hier: bool(q.get('hier'), DEFAULTS.hier),
     composition: comp === 'no' || comp === '0' || comp === 'false' ? false : comp === 'yes' || comp === '1' || comp === 'true' ? true : DEFAULTS.composition,
@@ -213,11 +232,10 @@ export function parseConfig(search: string, randomSeed: () => number = () => Mat
     lone: count(q.get('lone'), DEFAULTS.lone, 0, 40),
     same: bool(q.get('same'), DEFAULTS.same),
     chance: (['graded', 'uniform', 'none'] as const).find((m) => m === q.get('chance')) ?? DEFAULTS.chance,
-    cross,
     pairs,
-    total,
     cap,
-    ...(pairs === 'draw' ? { pairChance: drawPairChances(seed, total, cap) } : {}),
+    // only the settings this procedure uses, so the header can't mislead
+    ...pairSettings(),
     short,
     debug: bool(q.get('debug'), false),
     exploreMs: short ? DEFAULTS.shortExploreMs : DEFAULTS.exploreMs,

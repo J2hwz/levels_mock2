@@ -5,7 +5,7 @@ import { crossFromSeed, simConfigOf } from '../src/config';
 import { isTaskSuccess } from '../src/experiment/generalisation';
 import { replay } from '../src/replay';
 import { hashWorld } from '../src/sim/hash';
-import { PAIR_ORDER, countSplits, deal, drawPairChances, drawSix, pairIndex } from '../src/sim/pairs';
+import { PAIR_ORDER, activitySkew, countSplits, deal, drawMixingFirst, drawPairChances, drawSix, drawSplit, pairIndex } from '../src/sim/pairs';
 import { makeRng } from '../src/sim/rng';
 import { COMPOSITION, DYNAMICS, type Dynamics, type Entity, P, PAIR_RULES, type SimEvent, type WorldState, applyAction, band, canCombine, canJoin, combineKind, createWorld, findCombineGroup, findJoinTarget, lockOn, memberTargets, pairKey, chanceOf, RULE_CAT, RULE_LOCK, type ChanceMode, naturalRadius, ringRadius, ringUnits, step, timedBonds } from '../src/sim/world';
 import { scriptedActions, testConfig, testSession } from './helpers';
@@ -1439,12 +1439,14 @@ describe('size-pair chances: who interacts across sizes (cross = w)', () => {
   });
 
   it('config: cross comes from the link, else from the seed (deterministic, about uniform over seeds)', () => {
-    expect(testConfig('?seed=5&cross=0.3').cross).toBe(0.3);
-    expect(testConfig('?seed=5&cross=7').cross).toBe(1);
-    expect(testConfig('?seed=5').cross).toBe(crossFromSeed(5));
-    expect(testConfig('?seed=5').cross).toBe(testConfig('?seed=5').cross);
+    expect(testConfig('?seed=5&pairs=rule&cross=0.3').cross).toBe(0.3);
+    expect(testConfig('?seed=5&pairs=rule&cross=7').cross).toBe(1);
+    expect(testConfig('?seed=5&pairs=rule').cross).toBe(crossFromSeed(5));
+    expect(testConfig('?seed=5&pairs=rule').cross).toBe(testConfig('?seed=5&pairs=rule').cross);
+    // the drawn chances don't use it, so it is not recorded with them
+    expect(testConfig('?seed=5&cross=0.3')).not.toHaveProperty('cross');
     expect(crossFromSeed(5)).not.toBe(crossFromSeed(6));
-    expect(simConfigOf(testConfig('?seed=5&cross=0.3')).cross).toBe(0.3);
+    expect(simConfigOf(testConfig('?seed=5&pairs=rule&cross=0.3')).cross).toBe(0.3);
     const ws = Array.from({ length: 300 }, (_, i) => crossFromSeed(i + 1));
     expect(ws.every((w) => w >= 0 && w < 1)).toBe(true);
     expect(Math.abs(mean(ws) - 0.5)).toBeLessThan(0.08);
@@ -1713,21 +1715,108 @@ describe('drawn size-pair chances (pairs=draw, total, cap)', () => {
     expect(Math.abs(rate - 0.35)).toBeLessThan(0.08);
   });
 
-  it('config: pairs=draw is the default, drawn from the seed and recorded; pairs=rule keeps chance / cross; total and cap clamp', () => {
-    const c = testConfig('?seed=5');
+  it('config: pairs=draw is drawn from the seed and recorded; pairs=rule keeps chance / cross; total and cap clamp', () => {
+    const c = testConfig('?seed=5&pairs=draw');
     expect(c.pairs).toBe('draw');
+    expect(c).not.toHaveProperty('pairDraw');
     expect(c.pairChance).toEqual(drawPairChances(5, 300, 100));
     expect(simConfigOf(c).pairChance).toEqual(c.pairChance);
     expect(testConfig('?seed=5&pairs=rule').pairChance).toBeUndefined();
     expect(simConfigOf(testConfig('?seed=5&pairs=rule')).pairChance).toBeUndefined();
-    expect(sum(testConfig('?seed=5&total=120').pairChance!.lock)).toBe(120);
-    expect(testConfig('?seed=5&cap=40').total).toBe(240); // 300 lowered to 6 x 40
-    expect(testConfig('?seed=5&cap=40&total=900').total).toBe(240);
+    expect(sum(testConfig('?seed=5&pairs=draw&total=120').pairChance!.lock)).toBe(120);
+    expect(testConfig('?seed=5&pairs=draw&cap=40').total).toBe(240); // 300 lowered to 6 x 40
+    expect(testConfig('?seed=5&pairs=draw&cap=40&total=900').total).toBe(240);
     expect(testConfig('?seed=5&cap=500').cap).toBe(100);
-    expect(testConfig('?seed=5&cap=40').pairChance!.catalysis.every((v) => v <= 40)).toBe(true);
+    expect(testConfig('?seed=5&pairs=draw&cap=40').pairChance!.catalysis.every((v) => v <= 40)).toBe(true);
     // a header without pairChance (older logs) keeps the chance / cross rule
     const { pairChance: _, ...legacy } = c;
     expect(simConfigOf(legacy).pairChance).toBeUndefined();
+  });
+});
+
+describe('mixing first (pairs=mixing, tmin, tmax, cap)', () => {
+  const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
+  const mean = (xs: readonly number[]) => sum(xs) / xs.length;
+  const corr = (a: number[], b: number[]) => {
+    const ma = mean(a);
+    const mb = mean(b);
+    const cov = (x: number[], mx: number, y: number[], my: number) => sum(x.map((v, i) => (v - mx) * (y[i] - my)));
+    return cov(a, ma, b, mb) / Math.sqrt(cov(a, ma, a, ma) * cov(b, mb, b, mb));
+  };
+  const all = Array.from({ length: 3000 }, (_, i) => drawMixingFirst(i + 1, 100, 300, 100));
+  const lock = all.map((a) => a.draws.lock);
+  const cat = all.map((a) => a.draws.catalysis);
+
+  it('the numbers match the recorded w, T, S and D, and stay whole and within [0, cap]', () => {
+    for (const { chances, draws } of all) {
+      for (const rule of ['lock', 'catalysis'] as const) {
+        const x = chances[rule];
+        const d = draws[rule];
+        expect(x).toHaveLength(6);
+        expect(x.every((v) => Number.isInteger(v) && v >= 0 && v <= 100)).toBe(true);
+        expect(Number.isInteger(d.T) && d.T >= 100 && d.T <= 300).toBe(true);
+        expect(d.S).toBe(Math.round((1 - d.w) * d.T));
+        expect(sum(x.slice(0, 3))).toBe(d.S);
+        expect(sum(x.slice(3))).toBe(d.D);
+        expect(d.S + d.D).toBe(d.T);
+        expect(d.mixing).toBeCloseTo(d.D / d.T, 12);
+        expect(d.skew).toBeCloseTo(activitySkew(x), 12);
+      }
+    }
+  });
+
+  it('w and T are even over their ranges, and flash and spin are drawn separately (3000 seeds)', () => {
+    for (const ds of [lock, cat]) {
+      for (let k = 0; k < 10; k++) {
+        expect(Math.abs(ds.filter((d) => Math.floor(d.w * 10) === k).length / ds.length - 0.1)).toBeLessThan(0.03);
+        expect(Math.abs(ds.filter((d) => Math.floor((d.T - 100) / 20.1) === k).length / ds.length - 0.1)).toBeLessThan(0.03);
+      }
+      expect(Math.min(...ds.map((d) => d.T))).toBe(100);
+      expect(Math.max(...ds.map((d) => d.T))).toBe(300);
+    }
+    expect(Math.abs(corr(lock.map((d) => d.w), cat.map((d) => d.w)))).toBeLessThan(0.08);
+    expect(Math.abs(corr(lock.map((d) => d.T), cat.map((d) => d.T)))).toBeLessThan(0.08);
+  });
+
+  it('agrees with analysis/procedures_compared.ipynb: skew vs w -0.33, skew vs T -0.42, median skew 0.22', () => {
+    const skew = lock.map((d) => d.skew);
+    expect(Math.abs(corr(lock.map((d) => d.w), skew) + 0.33)).toBeLessThan(0.08);
+    expect(Math.abs(corr(lock.map((d) => d.T), skew) + 0.42)).toBeLessThan(0.08);
+    expect(Math.abs(corr(lock.map((d) => d.w), lock.map((d) => d.T)))).toBeLessThan(0.08);
+    expect(Math.abs([...skew].sort((a, b) => a - b)[1500] - 0.22)).toBeLessThan(0.04);
+  });
+
+  it('every split into three is equally likely, so no size pair is favoured', () => {
+    // 3 numbers in 0..2 adding up to 3: 7 ways (six orders of 0 1 2, and 1 1 1)
+    const r = makeRng(9);
+    const seen = new Map<string, number>();
+    for (let i = 0; i < 7000; i++) {
+      const k = drawSplit(r, 3, 3, 2).join();
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
+    expect(seen.size).toBe(7);
+    for (const n of seen.values()) expect(Math.abs(n / 1000 - 1)).toBeLessThan(0.15);
+  });
+
+  it('activity skew: 0 when all sizes are equally active, 1 when only one size interacts', () => {
+    expect(activitySkew([50, 50, 50, 50, 50, 50])).toBe(0);
+    expect(activitySkew([80, 0, 0, 0, 0, 0])).toBe(1);
+    expect(activitySkew([0, 0, 0, 60, 0, 0])).toBe(0.5);
+    expect(activitySkew([0, 0, 0, 0, 0, 0])).toBe(0);
+  });
+
+  it('config: the default; the same seed gives the same numbers; recorded without settings it does not use; limits clamp', () => {
+    const c = testConfig('?seed=5');
+    const d = drawMixingFirst(5, 100, 300, 100);
+    expect(c).toMatchObject({ pairs: 'mixing', tmin: 100, tmax: 300, cap: 100, pairChance: d.chances, pairDraw: d.draws });
+    expect(c).not.toHaveProperty('total');
+    expect(testConfig('?seed=6').pairChance).not.toEqual(c.pairChance);
+    expect(simConfigOf(c).pairChance).toEqual(c.pairChance);
+    expect(testConfig('?seed=5&cap=40')).toMatchObject({ tmin: 100, tmax: 120 }); // at most 3 x cap
+    expect(testConfig('?seed=5&cap=20')).toMatchObject({ tmin: 60, tmax: 60 });
+    expect(testConfig('?seed=5&tmin=250&tmax=200')).toMatchObject({ tmin: 250, tmax: 250 });
+    expect(testConfig('?seed=5&tmin=0')).toMatchObject({ tmin: 1 });
+    expect(testConfig('?seed=5&tmin=200&tmax=200').pairDraw!.lock.T).toBe(200);
   });
 });
 

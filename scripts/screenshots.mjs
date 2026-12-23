@@ -274,7 +274,7 @@ for (const hier of [1, 0]) {
 
 // bumps, flash and the cells' handles: an empty, still world where every rule succeeds, things dropped in from the strip
 {
-  const page = await openSandbox('?seed=42&debug=1&short=1&composition=no&herds=0&lone=0&free=0&move=0&total=600&cap=100');
+  const page = await openSandbox('?seed=42&debug=1&short=1&composition=no&herds=0&lone=0&free=0&move=0&pairs=draw&total=600&cap=100');
   const canvas = page.locator('canvas.world-canvas');
   const box = await canvas.boundingBox();
   const drop = async (token, x, y) => page.locator(`#add-strip .pick[data-token="${token}"]`).dragTo(canvas, { targetPosition: { x, y } });
@@ -329,7 +329,7 @@ for (const hier of [1, 0]) {
 
 // mechanisms (lock & key: purple + green; catalysis: light blue makes red spin; every level, by chance), contents always shown
 {
-  const page = await openSandbox('?seed=42&debug=1&short=1&reveal=0&cross=0&move=0&lock=1&total=600&cap=100');
+  const page = await openSandbox('?seed=42&debug=1&short=1&reveal=0&cross=0&move=0&lock=1&pairs=draw&total=600&cap=100');
   await page.waitForTimeout(3000);
   await page.screenshot({ path: `${OUT}/hier1_dynamics.png` });
 

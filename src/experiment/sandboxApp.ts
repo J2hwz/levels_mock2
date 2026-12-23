@@ -424,7 +424,7 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
       hud.textContent =
         chanceText +
         `tick ${state.tick}  hash ${hashWorld(state)}  fps ${fps.toFixed(0)}\n` +
-        `hier=${cfg.hier ? 1 : 0} composition=${cfg.composition ? 'yes' : 'no'} movement=${cfg.movement} chance=${cfg.chance} cross=${cfg.cross.toFixed(2)} skin=${cfg.skin} seed=${cfg.seed} eps=${cfg.eps}\n` +
+        `hier=${cfg.hier ? 1 : 0} composition=${cfg.composition ? 'yes' : 'no'} movement=${cfg.movement} pairs=${cfg.pairs} skin=${cfg.skin} seed=${cfg.seed} eps=${cfg.eps}\n` +
         `alive: ${[0, 1, 2].map((t) => state.entities.filter((e) => e.alive && e.tier === t).length).join('/')} (cells/organisms/herds)` +
         `  events=${session.logger.events.length}\n` +
         `view x=${renderer.camera.state().x} y=${renderer.camera.state().y} ${VIEW.w}×${VIEW.h} zoom=${renderer.camera.zoom.toFixed(2)} peek=${VIEW.peek}  events this second in/out ${eventsIn}/${eventsOut}\n` +
@@ -443,7 +443,15 @@ export async function runSandbox(root: HTMLElement, session: Session, cfg: Confi
     const row = (rule: Rule, a: number) => SIZES[a].padEnd(18) + matrix(rule)[a].map((p) => p.toFixed(2).padStart(6)).join('');
     const lines = [`${head(green)}    ${head('catalysis')}`];
     for (const a of [0, 1, 2]) lines.push(`${row(green, a)}    ${row('catalysis', a)}`);
-    const how = cfg.pairChance ? `pairs=draw total=${cfg.total} cap=${cfg.cap}` : `chance=${cfg.chance}, cross w=${cfg.cross.toFixed(3)}`;
+    const drawn = (rule: 'lock' | 'catalysis') => {
+      const d = cfg.pairDraw?.[rule];
+      return d ? `${rule === 'lock' ? green : rule} w=${d.w.toFixed(2)} T=${d.T} skew=${d.skew.toFixed(2)}` : '';
+    };
+    const how = cfg.pairDraw
+      ? `pairs=mixing cap=${cfg.cap}; ${drawn('lock')}; ${drawn('catalysis')}`
+      : cfg.pairChance
+        ? `pairs=draw total=${cfg.total} cap=${cfg.cap}`
+        : `chance=${cfg.chance}, cross w=${cfg.cross?.toFixed(3)}`;
     return `chance per encounter (${how})\n${lines.join('\n')}\n`;
   })();
   if (cfg.debug) {

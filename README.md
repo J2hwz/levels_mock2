@@ -53,10 +53,11 @@ download to the participant's own computer; nothing is sent anywhere.
 | `lone`  | 0..40                     | `22`       | number of lone organisms (membranes) at the start |
 | `same`  | `0` \| `1`                | `0`        | `0`: same-colour cells never attract each other through the laws (same-colour repulsion and all other laws stay). `1`: the seed decides, as before |
 | `chance` | `graded` \| `uniform` \| `none` | `graded` | how likely flash / lock & key and catalysis are per encounter. **condition (skew).** `graded`: the per-level tables `DYNAMICS.lockChance` / `catChance` (lock 90 / 50 / 10 %, catalysis 50 / 90 / 10 % for cells / organisms / herds). `uniform`: the mean of each table for every size and size pair (both 50 %). The chance of each size pair then follows `cross` (see "Size-pair chances"). `none`: 0 everywhere, no interactions at all (bumps still show a line, which always breaks), so composition is the only mechanism (also no pre-binding pull or bound-cell push). Laws and similarity are separate switches. Only used with `pairs=rule` |
-| `cross` | 0..1                      | drawn from the seed | **condition (who interacts), w.** 0 = only same-size pairs interact (cell–cell, organism–organism, herd–herd); ½ = every size pair at its full chance; 1 = only different-size pairs (cell–organism, cell–herd, organism–herd). Without `cross=` each participant gets w drawn uniformly in [0, 1) from their seed (`crossFromSeed` in `src/config.ts`; `DEFAULTS.cross` can fix it for everyone). Recorded in the header as `cross`. See "Size-pair chances". The chances use it only with `pairs=rule` |
-| `pairs` | `draw` \| `rule`        | `draw`     | **how size-pair chances are set.** `draw`: for purple + green (flash, or lock & key) and for catalysis separately, six numbers adding up to `total` are drawn from the seed and dealt to the six size pairs (see "Drawn size-pair chances"); they **replace** `chance` and `cross` for the chances. `rule`: the `chance` / `cross` rule ("Size-pair chances"). Recorded in the header as `pairChance` |
+| `cross` | 0..1                      | drawn from the seed | **condition (who interacts), w.** Only used, and only recorded, with `pairs=rule`. 0 = only same-size pairs interact (cell–cell, organism–organism, herd–herd); ½ = every size pair at its full chance; 1 = only different-size pairs (cell–organism, cell–herd, organism–herd). Without `cross=` each participant gets w drawn uniformly in [0, 1) from their seed (`crossFromSeed` in `src/config.ts`; `DEFAULTS.cross` can fix it for everyone). Recorded in the header as `cross`. See "Size-pair chances". The chances use it only with `pairs=rule` |
+| `pairs` | `mixing` \| `draw` \| `rule` | `mixing` | **how size-pair chances are set.** `mixing` and `draw` draw six numbers from the seed, separately for purple + green (flash, or lock & key) and for catalysis; they **replace** `chance` and `cross` (see "Drawn size-pair chances"). `mixing`: the share between different sizes and the total are drawn first. `draw`: a fixed `total`, split over all six pairs. `rule`: the `chance` / `cross` rule ("Size-pair chances"). Recorded in the header |
+| `tmin`, `tmax` | 1..3·`cap`      | `100`, `300` | `pairs=mixing`: each mechanism's total T is a whole number drawn evenly from this range; the mean chance per pair is T / 6 (17–50 %) |
 | `total` | 0..6·`cap`                | `300`      | `pairs=draw`: what the six chances (in %) add up to; the mean chance per pair is `total` / 6 (300 → 50 %) |
-| `cap`   | 1..100                    | `100`      | `pairs=draw`: the largest allowed chance L for one pair, in %. `total` is lowered to at most 6 × `cap` |
+| `cap`   | 1..100                    | `100`      | `pairs=mixing` / `draw`: the largest allowed chance L for one pair, in %. `tmin` and `tmax` are lowered to at most 3 × `cap`, `total` to at most 6 × `cap` |
 | `short` | `1`                       | off        | Explore phase lasts 60 s instead of 6 min |
 | `debug` | `1`                       | off        | HUD (the size-pair chance per encounter for flash (or lock & key) and catalysis, also printed to the browser console; tick, hash, fps), entity labels, `S` = swap realisation, "skip ▸" phase button, `window.__sandbox` test hook |
 
@@ -94,7 +95,7 @@ interactive version with sliders is at https://claude.ai/artifact/A2KuEiTpp9duhL
   ticks = 12 s).
   - After that a pair still near can roll again (if neither is on cooldown, see "Bumps").
   - In logs without `bumps`, a free pair rolls again only after moving apart, and two parts of a whole only once.
-- **With `pairs=draw` (the default)** this rule is replaced by the drawn tables (see "Drawn size-pair chances"); use
+- **With `pairs=mixing` (the default) or `pairs=draw`** this rule is replaced by the drawn tables (see "Drawn size-pair chances"); use
   `pairs=rule` to get it.
 - **Logs recorded before `cross` existed** have none in their header. They replay with the old behaviour: same size
   only, permanent bonds.
@@ -104,18 +105,46 @@ herd, so what participants see also depends on how often each pair meets.
 
 ## Drawn size-pair chances
 
-With `pairs=draw` (the default) each participant gets their own two 3 × 3 chance tables, drawn from their seed. The
-code is `src/sim/pairs.ts`; `chanceOf` returns the drawn number / 100 and ignores `chance` and `cross`.
+With `pairs=mixing` (the default) or `pairs=draw`, each participant gets their own two 3 × 3 chance tables, drawn from
+their seed. The code is `src/sim/pairs.ts`; `chanceOf` returns the drawn number / 100 and ignores `chance` and `cross`.
+The six numbers are `x = (cc, oo, hh, co, ch, oh)` (cell–cell, organism–organism, herd–herd, cell–organism, cell–herd,
+organism–herd). Each different-size pair is one number, used in both directions.
+
+### `pairs=mixing` ("Mixing first", the default)
+
+For purple + green first, then again for catalysis (each with its own w and T):
+
+1. **Mixing w:** uniform in [0, 1). The share of the total that goes to different-size pairs.
+2. **Total T:** a whole number from `tmin` to `tmax`, all equally likely.
+3. **Divide it:** S = (1 − w) · T, rounded, for the same-size pairs; D = T − S for the different-size pairs.
+4. **Split S into cc, oo, hh** and then **D into co, ch, oh:** three whole numbers from 0 to `cap`, every split equally
+   likely (the N(k, s) method below, with 3 numbers).
+
+- Nothing is ever redrawn: S and D are at most `tmax` ≤ 3 × `cap`, so they always fit.
+- The header records the procedure and its settings (`pairs`, `tmin`, `tmax`, `cap`), the six numbers (`pairChance`) and
+  how they came about: `pairDraw: { lock: {w, T, S, D, mixing, skew}, catalysis: {…} }`. `mixing` is D / T, i.e. w after
+  rounding. `skew` is the activity skew: a size's activity is its share of T (each different-size number counts half for
+  each of its two sizes), and skew is the largest minus the smallest. `pairDraw` is only a record; replay uses `pairChance`.
+- w is even over 0–1 and unrelated to T. Skew falls with w (r ≈ −0.33) and with T (r ≈ −0.42).
+- In about 23 % of draws a pair has chance 0, and in about 23 % two pairs tie, so the ranking questions then have no
+  single right order.
+- This is `proc_mixing_first` in `analysis/procedures_compared.ipynb`, which compares it with the alternatives.
+
+### `pairs=draw` (a fixed total)
 
 1. **Draw six numbers that add up to `total`** (each a whole number from 0 to L = `cap`). N(k, s) counts the ways to
    split s into k such numbers: N(0, s) = 1 if s = 0 else 0, N(k, s) = Σ_{v=0}^{min(L, s)} N(k−1, s−v). The numbers are
    drawn one at a time. Before step k there is R_k left (R_1 = `total`) and m = 6 − k numbers still to come:
    `P(y_k = v) = N(m, R_k − v) / N(m+1, R_k)` for max(0, R_k − L·m) ≤ v ≤ min(L, R_k). The sixth is what is left. So every
    way of splitting `total` into six numbers in [0, L] is equally likely, with nothing thrown away.
-2. **Deal them to the six pairs** by a random ordering: `x = (cc, oo, hh, co, ch, oh)` (cell–cell, organism–organism,
-   herd–herd, cell–organism, cell–herd, organism–herd). Each different-size pair is one number, used in both directions.
+2. **Deal them to the six pairs** by a random ordering.
 
-- Lock & key and catalysis are drawn **independently** (their own six numbers and their own ordering).
+Averaged over participants, the raw share between different sizes ŵ = (x_co + x_ch + x_oh) / `total` is ½. Over 2000
+seeds at the defaults it was 0.50 (range 0.14–0.90).
+
+### Both procedures
+
+- Lock & key and catalysis are drawn **independently** (their own six numbers).
 - The draws use their own seeded stream (seed + a fixed salt), so the same seed always gives the same tables, and the
   world's random stream is unaffected.
 - The six numbers are stored in the header as `pairChance: { lock: [...], catalysis: [...] }` (whole percentages in the
@@ -123,14 +152,12 @@ code is `src/sim/pairs.ts`; `chanceOf` returns the drawn number / 100 and ignore
 - The `lock` list is also what flash uses.
 - The `flash` / `lock` / `catalysis` switches still turn a mechanism off; a pair at 0 never fires.
 - Bonds still let go after 12 s, and different sizes still interact only between free-standing things.
-- Averaged over participants, the raw share between different sizes ŵ = (x_co + x_ch + x_oh) / `total` is ½. Over 2000
-  seeds at the defaults it was 0.50 (range 0.14–0.90).
-- `cross` is still drawn and recorded with `pairs=draw`, but it does not affect the chances.
-- `analysis/pair_chances.ipynb` re-implements this draw independently (Python) and simulates many participants to show
+- `cross` is not recorded with drawn chances, as it does not affect them (files recorded before `pairs=mixing` do have it).
+- `analysis/pair_chances.ipynb` re-implements `pairs=draw` independently (Python) and simulates many participants to show
   the distributions of skew (size activity, Gini, gradient) and mixing (ŵ, assortativity r), with `TOTAL` and `L` as
   parameters at the top and an interactive panel to vary them. Run it with Jupyter (numpy, pandas, matplotlib, scipy;
   ipywidgets for the sliders).
-- `analysis/ordered_vs_unordered.ipynb` (plain Python, written to be read) explains this draw step by step and compares it
+- `analysis/ordered_vs_unordered.ipynb` (plain Python, written to be read) explains `pairs=draw` step by step and compares it
   with drawing an unordered set of six numbers uniformly (partitions) and shuffling it onto the pairs: the probabilities
   of sequences and sets under each, and the resulting skew and mixing.
 - `analysis/flat_skew_mixing.ipynb` (plain Python) shows how to make ŵ and the Gini flat and independent over a chosen
@@ -399,7 +426,7 @@ again**, with no limit, until all five are right. Every attempt is recorded (`tu
 
    Combining with C doesn't count. Which sizes did it is logged (`tiers`). On success a
    "Done!" message appears and **Continue** is enabled; otherwise the task ends when the minute is up. The chances are
-   the participant's own `chance` and `cross` (under `none` the tasks can't succeed). At most 30 drops per task; no notepad.
+   the participant's own (with `pairs=rule&chance=none` the tasks can't succeed). At most 30 drops per task; no notepad.
    Text, duration, drop limit and the target `{rule}` of each task are in `GEN`, and the order in `taskOrder`, in
    `src/experiment/generalisation.ts` (`TUNE:`).
 4. **Ranking questions**: after the tasks (they show which colours interact, so they must not come before the tasks), two
@@ -486,7 +513,7 @@ Task logs have the same event types, plus `task_success {task, tick, tiers}`, `t
   "header": {
     "app": "levels-sandbox", "version": "0.0.1", "git_hash": "7c6c013",
     "started_at": "2026-10-19T05:05:46.123Z", "seed": 42,
-    "config": { "hier": true, "composition": true, "movement": "random", "chance": "graded", "cross": 0.37, "pairs": "draw", "total": 300, "cap": 100, "pairChance": { "lock": [44, 45, 41, 66, 43, 61], "catalysis": [23, 71, 31, 90, 50, 35] }, "skin": "biology", "seed": 42, "eps": 0.05, "short": false, "debug": false, "exploreMs": 360000, "seedFromUrl": true },
+    "config": { "hier": true, "composition": true, "movement": "random", "chance": "graded", "pairs": "mixing", "cap": 100, "tmin": 100, "tmax": 300, "pairDraw": {"lock": {"w": 0.422, "T": 177, "S": 102, "D": 75, "mixing": 0.424, "skew": 0.082}, "catalysis": {"w": 0.162, "T": 215, "S": 180, "D": 35, "mixing": 0.163, "skew": 0.081}}, "pairChance": {"lock": [39, 40, 23, 22, 27, 26], "catalysis": [59, 73, 48, 5, 20, 10]}, "skin": "biology", "seed": 42, "eps": 0.05, "short": false, "debug": false, "exploreMs": 360000, "seedFromUrl": true },
     "user_agent": "...", "screen": { "width": 1920, "height": 1080, "dpr": 1, "viewport_w": 1400, "viewport_h": 900 }
   },
   "events": [ { "t_tick": 0, "t_ms": 0.1, "type": "session_start", "payload": { "hash": "..." } }, ... ]
@@ -585,7 +612,7 @@ Where the brief left something open, I chose the following.
 **Mechanisms** (`flash` and `catalysis` on by default; `lock` and `similar` off by default)
 
 The rules are kept in `DYNAMICS` in `src/sim/world.ts`. Lock & key and catalysis act at **every level** and, depending
-on `cross`, also between free-standing things of **different** sizes (see "Size-pair chances"). Below, "same level"
+on the size-pair chances, also between free-standing things of **different** sizes (see "Size-pair chances"). Below, "same level"
 describes same-size pairs; different-size pairs follow the same encounter rules.
 
 **Bumps** (`bumps`, always on in the app: `DEFAULTS.bumps`). Two free-standing things of **any colours and sizes** are

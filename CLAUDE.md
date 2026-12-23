@@ -46,9 +46,9 @@ Everything participants do is logged, and the world is **deterministic**, so any
 | `hier` | hierarchy vs flat |
 | `composition` | `yes`: parts visible and usable (combine, join, pull apart) vs `no`: same world, parts never shown or usable, nothing falls apart (sim: `compose`) |
 | `chance` | skew: graded / uniform / no interactions |
-| `cross` | who interacts, w in [0, 1]: same size only (0) … every size pair (½) … different sizes only (1); drawn from the seed unless set |
+| `cross` | who interacts, w in [0, 1]: same size only (0) … every size pair (½) … different sizes only (1); drawn from the seed unless set. Only with `pairs=rule` |
 | `movement` | `random` walk (default) vs seed-drawn `laws` (sim: `laws`) |
-| `pairs` | `draw` (default): six chances per mechanism, adding up to `total`, each at most `cap`, drawn from the seed and dealt to the six size pairs (`src/sim/pairs.ts`); they replace `chance` and `cross` for the chances (sim: `pairChance`). `rule`: the `chance` / `cross` rule |
+| `pairs` | six chances per mechanism, one per size pair, drawn from the seed (`src/sim/pairs.ts`); they replace `chance` and `cross` (sim: `pairChance`). `mixing` (default): the share between different sizes w and the total T (`tmin`–`tmax`) are drawn first, separately for flash and spin, each number at most `cap`; recorded as `pairDraw`. `draw`: a fixed `total`, dealt over all six pairs. `rule`: the `chance` / `cross` rule |
 
 Keep conditions comparable: a change meant for one condition must not silently alter another.
 
